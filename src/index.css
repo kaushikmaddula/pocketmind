@@ -65,12 +65,17 @@
 @utility pb-safe {
   padding-bottom: var(--safe-bottom);
 }
-/* Pins a fixed element to exactly the visible area, including while the iOS keyboard is open. */
+/* Pins a fixed element to the visible area. Keyboard closed: anchored to the layout viewport
+   edges (inset: 0) so a stale --vvh reading can never shrink the shell and leave a blank band
+   below it (the oversized white/black bar bug). Keyboard open: sized from the live
+   visual-viewport values so the shell sits exactly above the iOS keyboard. */
 @utility viewport-fixed {
   position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
+  inset: 0;
+}
+/* Unlayered, so it wins over the @utility above regardless of cascade-layer order. */
+[data-keyboard='open'] .viewport-fixed {
+  bottom: auto;
   height: var(--vvh, 100dvh);
   transform: translateY(var(--vvt, 0px));
 }
