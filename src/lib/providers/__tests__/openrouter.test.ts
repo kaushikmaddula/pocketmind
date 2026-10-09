@@ -122,18 +122,28 @@ describe('buildOpenRouterChatBody', () => {
     })
   })
 
-  it('sends reasoning effort only for reasoning models and drops temperature for them', async () => {
+  it('sends reasoning effort for reasoning models, defaulting to medium, and drops temperature for them', async () => {
     const reasoning = model({ provider: 'openrouter', id: 'openai/gpt-5-mini', supportsReasoning: true })
     const base = { apiKey: 'k', messages: [{ role: 'user' as const, content: 'x' }], temperature: 1 }
     expect(await buildOpenRouterChatBody({ ...base, model: reasoning, reasoningEffort: 'high' })).toMatchObject({
       reasoning: { effort: 'high' },
     })
     const noEffort = await buildOpenRouterChatBody({ ...base, model: reasoning, reasoningEffort: 'default' })
-    expect(noEffort.reasoning).toBeUndefined()
+    expect(noEffort.reasoning).toEqual({ effort: 'medium' })
     expect(noEffort.temperature).toBeUndefined()
     const plain = await buildOpenRouterChatBody({ ...base, model: model({ provider: 'openrouter', id: 'x/y' }), reasoningEffort: 'high' })
     expect(plain.reasoning).toBeUndefined()
     expect(plain.temperature).toBe(1)
+    const plainNoEffort = await buildOpenRouterChatBody({ ...base, model: model({ provider: 'openrouter', id: 'x/y' }) })
+    expect(plainNoEffort.reasoning).toBeUndefined()
+  })
+
+  it('defaults max_tokens to 16384 and respects an explicit maxOutputTokens', async () => {
+    const m = model({ provider: 'openrouter', id: 'openai/gpt-4o-mini' })
+    const base = { model: m, apiKey: 'k', messages: [{ role: 'user' as const, content: 'x' }] }
+    expect((await buildOpenRouterChatBody(base)).max_tokens).toBe(16384)
+    expect((await buildOpenRouterChatBody({ ...base, maxOutputTokens: 500 })).max_tokens).toBe(500)
+    expect((await buildOpenRouterChatBody({ ...base, maxOutputTokens: 4096 })).max_tokens).toBe(4096)
   })
 
   it('asks image-output models for image + text modalities', async () => {
