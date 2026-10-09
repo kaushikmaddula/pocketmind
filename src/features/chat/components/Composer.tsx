@@ -182,8 +182,9 @@ export function Composer({
     setAttachments([])
     setTextFiles([])
     // Dismiss the iOS keyboard on send (keepFocus on the button deliberately preserves
-    // focus otherwise, so blur explicitly here).
-    textareaRef.current?.blur()
+    // focus otherwise, so blur explicitly here). Touch devices only: on desktop,
+    // Enter-to-send keeps focus in the textarea.
+    if (!finePointer) textareaRef.current?.blur()
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
