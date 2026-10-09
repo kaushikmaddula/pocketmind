@@ -91,6 +91,20 @@ export async function completeText(req: ChatRequest): Promise<string> {
   return text.trim()
 }
 
+/**
+ * CONTRACT STUB (Provider-engine agent implements): opens / refreshes a warm connection to the provider's API
+ * origin so the next request skips DNS + TCP + TLS. Cheap, fire-and-forget, throttled internally. Never throws.
+ */
+export function warmUp(_provider: ProviderId): void {}
+
+/**
+ * CONTRACT STUB (Provider-engine agent implements): true when retrying the same request may succeed
+ * (rate limit, 5xx / overloaded, network drop, idle stall) — never for auth, credits, bad request, content filter or abort.
+ */
+export function isRetryableError(_error: unknown): boolean {
+  return false
+}
+
 /** Remaining OpenRouter credit in USD, or undefined if unknown. Never throws. */
 export async function getOpenRouterCredits(apiKey: string): Promise<number | undefined> {
   try {

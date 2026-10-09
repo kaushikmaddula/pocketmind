@@ -113,10 +113,22 @@ export interface Conversation {
   webSearch?: boolean
   /** Assistant this chat was started with */
   assistantId?: string
+  /** rolling summary of older turns, used instead of them once the chat outgrows the model's context budget */
+  summary?: ConversationSummary
   pinned?: boolean
   createdAt: number
   updatedAt: number
 }
+
+export interface ConversationSummary {
+  text: string
+  /** every message up to and including this id is covered by `text` */
+  upToMessageId: string
+  createdAt: number
+}
+
+/** OpenRouter provider routing: lowest latency, OpenRouter's default balance, or lowest price */
+export type RoutingPreference = 'fastest' | 'balanced' | 'cheapest'
 
 export interface Assistant {
   id: string
@@ -172,6 +184,10 @@ export interface Settings {
   autoMemory: boolean
   onboarded: boolean
   lock?: LockSettings
+  /** undefined = 'fastest' */
+  routing?: RoutingPreference
+  /** summarize old turns when a chat outgrows the context budget; undefined = on */
+  autoCompact?: boolean
 }
 
 export interface LockSettings {

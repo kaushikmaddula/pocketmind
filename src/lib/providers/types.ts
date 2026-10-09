@@ -1,4 +1,4 @@
-import type { Attachment, Citation, ModelInfo, ReasoningEffort, Usage } from '@/lib/types'
+import type { Attachment, Citation, ModelInfo, ReasoningEffort, RoutingPreference, Usage } from '@/lib/types'
 import type { ProviderErrorCode } from './errors'
 
 export interface ChatRequestMessage {
@@ -17,6 +17,12 @@ export interface ChatRequest {
   maxOutputTokens?: number
   /** use provider-native web search (only when model.supportsWebSearch) */
   webSearch?: boolean
+  /** OpenRouter provider routing preference (ignored by other providers) */
+  routing?: RoutingPreference
+  /** add provider prompt-caching hints (e.g. Anthropic cache_control via OpenRouter) so long chats re-read their prefix cheaply */
+  promptCache?: boolean
+  /** abort with a retryable ProviderError('network') if the stream sends no bytes for this long */
+  idleTimeoutMs?: number
   signal?: AbortSignal
 }
 
