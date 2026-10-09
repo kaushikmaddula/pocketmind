@@ -2,34 +2,44 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+:root {
+  /* bottom safe area; collapses while the on-screen keyboard covers it (see lib/viewport.ts) */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+[data-keyboard='open'] {
+  --safe-bottom: 0px;
+}
+
 :root,
 [data-theme='dark'] {
-  --bg: #0b0b0d;
-  --surface: #141417;
-  --surface-2: #1d1d22;
-  --border: #2a2a31;
-  --text: #f4f4f6;
-  --muted: #9a9aa6;
-  --accent: #8b93ff;
-  --accent-fg: #0b0b0d;
-  --danger: #ff6b6b;
+  --bg: #212121;
+  --surface: #2f2f2f;
+  --surface-2: #3a3a3a;
+  --border: #3c3c3c;
+  --text: #ececec;
+  --muted: #a4a4a4;
+  --accent: #8e9cff;
+  --accent-fg: #111111;
+  --danger: #ff7a7a;
   --success: #4ade80;
-  --overlay: rgb(0 0 0 / 0.55);
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow: 0 0 0 1px rgb(255 255 255 / 0.04), 0 8px 24px rgb(0 0 0 / 0.35);
   color-scheme: dark;
 }
 
 [data-theme='light'] {
   --bg: #ffffff;
-  --surface: #f5f5f7;
-  --surface-2: #ebebef;
-  --border: #dcdce2;
-  --text: #111114;
-  --muted: #6b6b76;
+  --surface: #f4f4f4;
+  --surface-2: #e8e8e8;
+  --border: #e3e3e3;
+  --text: #0d0d0d;
+  --muted: #6a6a6a;
   --accent: #4f46e5;
   --accent-fg: #ffffff;
   --danger: #dc2626;
   --success: #16a34a;
   --overlay: rgb(0 0 0 / 0.35);
+  --shadow: 0 0 0 1px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.08);
   color-scheme: light;
 }
 
@@ -53,7 +63,19 @@
   padding-top: env(safe-area-inset-top);
 }
 @utility pb-safe {
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--safe-bottom);
+}
+/* Pins a fixed element to exactly the visible area, including while the iOS keyboard is open. */
+@utility viewport-fixed {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--vvh, 100dvh);
+  transform: translateY(var(--vvt, 0px));
+}
+@utility shadow-soft {
+  box-shadow: var(--shadow);
 }
 @utility pl-safe {
   padding-left: env(safe-area-inset-left);
@@ -71,6 +93,12 @@
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    background: var(--bg);
+  }
+  html,
+  body {
+    /* screens scroll inside their own containers; the document never does */
+    overflow: hidden;
   }
   body {
     margin: 0;
@@ -95,6 +123,59 @@
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+}
+
+@keyframes pm-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pm-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -50% 0;
+  }
+}
+@keyframes pm-pulse-dot {
+  0%,
+  100% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+/* entrance for new messages / cards */
+@utility animate-fade-up {
+  animation: pm-fade-up 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* "Thinking…" style label shimmer */
+@utility text-shimmer {
+  color: transparent;
+  background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 40%, var(--text) 50%, var(--muted) 60%, var(--muted) 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: pm-shimmer 1.6s linear infinite;
+}
+/* ChatGPT-style waiting dot */
+@utility animate-pulse-dot {
+  animation: pm-pulse-dot 1.1s ease-in-out infinite;
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
   }
 }
 

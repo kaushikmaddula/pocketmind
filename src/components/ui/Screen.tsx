@@ -1,9 +1,16 @@
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
-/** Full-height page shell. Children are usually <TopBar/> + <ScreenBody/> (+ a bottom bar). */
+/**
+ * Page shell pinned to the visible viewport (stays above the iOS keyboard, never leaves blank space).
+ * Children are usually <TopBar/> + <ScreenBody/> (+ a bottom bar).
+ */
 export function Screen({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('mx-auto flex h-dvh w-full max-w-3xl flex-col bg-bg pl-safe pr-safe', className)}>{children}</div>
+  return (
+    <div className="viewport-fixed bg-bg">
+      <div className={cn('mx-auto flex h-full w-full max-w-3xl flex-col pl-safe pr-safe', className)}>{children}</div>
+    </div>
+  )
 }
 
 export function TopBar({ left, title, subtitle, right, className }: { left?: ReactNode; title?: ReactNode; subtitle?: ReactNode; right?: ReactNode; className?: string }) {

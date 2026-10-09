@@ -22,7 +22,7 @@ import { MessageList } from './components/MessageList'
 import { ScrollToBottomButton } from './components/ScrollToBottomButton'
 import { SetupCard, type SetupIssue } from './components/SetupCard'
 import { useAutoScroll } from './hooks/useAutoScroll'
-import { useKeyboardViewport } from './hooks/useKeyboardViewport'
+import { useKeyboardOpen } from '@/lib/viewport'
 import { useOnline } from './hooks/useOnline'
 import type { MessageActions, ViewerImage } from './messageActions'
 import { chatTotals } from './messageUtils'
@@ -65,7 +65,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const [viewerImage, setViewerImage] = useState<ViewerImage | null>(null)
 
   const online = useOnline()
-  const keyboardOpen = useKeyboardViewport()
+  const keyboardOpen = useKeyboardOpen()
   const streaming = useIsStreaming(conversationId)
   const scrollRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
@@ -256,7 +256,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   )
 
   return (
-    <Screen className="h-[var(--chat-vh,100dvh)]!">
+    <Screen>
       <ChatTopBar
         modelName={loadingChat ? '' : modelName}
         subtitle={subtitle || undefined}

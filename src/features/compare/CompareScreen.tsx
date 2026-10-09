@@ -5,7 +5,7 @@ import { Button, IconButton, Screen, TopBar, toast } from '@/components/ui'
 import { useModels } from '@/lib/catalog'
 import { configuredProviders, useSettings } from '@/lib/settings'
 import type { ModelInfo } from '@/lib/types'
-import { useKeyboardViewport } from '@/features/chat/hooks/useKeyboardViewport'
+import { useKeyboardOpen } from '@/lib/viewport'
 import { ModelPickerSheet } from '@/features/models/ModelPickerSheet'
 import {
   addSlot,
@@ -31,7 +31,7 @@ export function CompareScreen() {
   const slots = useCompareStore((s) => s.slots)
   const prompt = useCompareStore((s) => s.prompt)
   const running = useIsComparing()
-  const keyboardOpen = useKeyboardViewport()
+  const keyboardOpen = useKeyboardOpen()
   const composerRef = useRef<CompareComposerHandle>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
   /** slot being changed; null = adding a model */
@@ -97,7 +97,7 @@ export function CompareScreen() {
   }
 
   return (
-    <Screen className="h-[var(--chat-vh,100dvh)]! max-w-6xl!">
+    <Screen className="max-w-6xl!">
       <TopBar
         left={<IconButton label="Back" icon={<ChevronLeft className="size-6" />} onClick={goBack} />}
         title="Compare"

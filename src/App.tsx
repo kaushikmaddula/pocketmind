@@ -22,7 +22,7 @@ function useApplyTheme(theme: Theme | undefined) {
     const apply = () => {
       const resolved = theme === 'light' || (theme !== 'dark' && media.matches) ? 'light' : 'dark'
       document.documentElement.dataset.theme = resolved
-      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'light' ? '#ffffff' : '#0b0b0d')
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'light' ? '#ffffff' : '#212121')
     }
     apply()
     media.addEventListener('change', apply)

@@ -84,7 +84,7 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
       : undefined
 
   return createPortal(
-    <div className="fixed inset-0 z-50" role="presentation">
+    <div className="viewport-fixed z-50" role="presentation">
       <div
         className={cn('absolute inset-0 bg-overlay transition-opacity duration-200', visible ? 'opacity-100' : 'opacity-0')}
         onClick={onClose}
@@ -101,8 +101,8 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
           'absolute flex flex-col bg-surface shadow-2xl outline-none transition-transform duration-200 ease-out',
           side === 'bottom' &&
             cn(
-              'inset-x-0 bottom-0 mx-auto max-h-[90dvh] w-full max-w-lg rounded-t-2xl pb-safe',
-              size === 'full' && 'h-[90dvh]',
+              'inset-x-0 bottom-0 mx-auto max-h-[92%] w-full max-w-lg rounded-t-[22px] pb-safe',
+              size === 'full' && 'h-[92%]',
               visible ? 'translate-y-0' : 'translate-y-full',
             ),
           side === 'left' &&
