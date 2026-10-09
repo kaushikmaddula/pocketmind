@@ -7,7 +7,9 @@ import { getSettings, updateSettings } from '@/lib/settings'
 import { NEW_CHAT_TITLE, type ModelInfo } from '@/lib/types'
 import { continueReply, editAndResend, hasActiveRun, regenerate, sendMessage, stopReply } from '../chatController'
 import { useChatStore } from '../chatStore'
-import { CONTINUE_PROMPT } from '../requestBuilder'
+import { CONTINUE_PROMPT, DEFAULT_SYSTEM_PROMPT } from '../requestBuilder'
+
+const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 
 vi.mock('@/lib/providers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/providers')>()),
@@ -92,6 +94,7 @@ describe('chatController', () => {
 
     expect(buildMemoryPrompt).not.toHaveBeenCalled()
     expect(stream.mock.calls[1]![0].messages).toEqual([
+      { role: 'system', content: DEFAULT_SYSTEM_PROMPT.replace('{date}', today) },
       { role: 'user', content: 'One' },
       { role: 'assistant', content: 'First' },
       { role: 'user', content: 'Two' },
@@ -252,7 +255,7 @@ describe('chatController', () => {
     expect(all[1]!.citations).toEqual([{ url: 'https://a.example' }, { url: 'https://b.example' }])
     expect(all[1]!.usage).toMatchObject({ inputTokens: 20, outputTokens: 6 })
     expect(stream.mock.calls[1]![0].messages).toEqual([
-      { role: 'system', content: 'Known facts: likes tea' },
+      { role: 'system', content: `${DEFAULT_SYSTEM_PROMPT.replace('{date}', today)}\n\nKnown facts: likes tea` },
       { role: 'user', content: 'Write a poem' },
       { role: 'assistant', content: 'Roses are red, ' },
       { role: 'user', content: CONTINUE_PROMPT },

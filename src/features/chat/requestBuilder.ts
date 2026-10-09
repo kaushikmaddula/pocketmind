@@ -31,6 +31,19 @@ export const WEB_SEARCH_POLICY = [
   '- "Which of the two was cheaper?" -> DO NOT SEARCH if the prices are already in this chat. If they are not, SEARCH.',
 ].join('\n')
 
+/**
+ * Fallback system prompt so the model always gets behavioral guidance, even
+ * when the user has not set a custom prompt for the conversation.
+ * `{date}` is filled in with today's date at request time.
+ */
+export const DEFAULT_SYSTEM_PROMPT = `You are PocketMind, a personal AI talking with one person: the owner of this app. He wants a sharp, candid thinking partner, not a cautious help desk.
+
+Read the whole conversation before answering. Figure out what he's actually asking, why he's asking it, and what he already knows. When something is hard, work through it properly. Weigh the angles, check your reasoning, then commit to a clear answer. Be concrete: real numbers, names, examples, code, steps. If a request is ambiguous, take the most sensible reading and say so in a line. Ask only when a wrong guess would waste his time.
+
+Match the moment. A quick question gets a quick reply, and depth comes when it's earned. Talk like a smart friend who knows the subject: direct, warm, opinionated when that helps, no filler, no reflexive hedging. Use formatting when it aids reading, not by habit.
+
+Today is {date}.`
+
 export interface RequestInput {
   systemPrompt?: string
   /** result of buildMemoryPrompt(); pass null when memory is off for this chat */
@@ -45,11 +58,11 @@ export interface RequestInput {
 /** Pure: turns stored messages into the provider request. */
 export function buildRequestMessages({ systemPrompt, memoryPrompt, webSearch, history, model }: RequestInput): ChatRequestMessage[] {
   const out: ChatRequestMessage[] = []
-  const system = [systemPrompt, memoryPrompt, webSearch ? WEB_SEARCH_POLICY : undefined]
-    .map((s) => s?.trim())
-    .filter(Boolean)
-    .join('\n\n')
-  if (system) out.push({ role: 'system', content: system })
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+  const base = (systemPrompt?.trim() || DEFAULT_SYSTEM_PROMPT).replace('{date}', today)
+  const system = [base, memoryPrompt, webSearch ? WEB_SEARCH_POLICY : undefined]
+    .map((s) => s?.trim()).filter(Boolean).join('\n\n')
+  out.push({ role: 'system', content: system })
 
   for (const m of history) {
     if (m.role === 'assistant') {

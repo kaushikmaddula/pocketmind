@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, Message } from '@/lib/types'
-import { buildContinuationMessages, buildRequestMessages, CONTINUE_PROMPT, OMITTED_ATTACHMENT_TEXT, WEB_SEARCH_POLICY } from '../requestBuilder'
+import { buildContinuationMessages, buildRequestMessages, CONTINUE_PROMPT, DEFAULT_SYSTEM_PROMPT, OMITTED_ATTACHMENT_TEXT, WEB_SEARCH_POLICY } from '../requestBuilder'
+
+const today = new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
 
 let seq = 0
 function msg(partial: Partial<Message> & Pick<Message, 'role'>): Message {
@@ -28,9 +30,27 @@ describe('buildRequestMessages', () => {
     ])
   })
 
-  it('omits the system message when both parts are empty', () => {
+  it('uses the default system prompt when systemPrompt is undefined', () => {
+    const out = buildRequestMessages({ history: [msg({ role: 'user', content: 'Hi' })], model: textOnly })
+    expect(out[0]).toEqual({ role: 'system', content: DEFAULT_SYSTEM_PROMPT.replace('{date}', today) })
+  })
+
+  it('uses the default system prompt when systemPrompt is blank', () => {
     const out = buildRequestMessages({ systemPrompt: '   ', memoryPrompt: null, history: [msg({ role: 'user', content: 'Hi' })], model: textOnly })
-    expect(out).toEqual([{ role: 'user', content: 'Hi' }])
+    expect(out[0]?.content).toContain('You are PocketMind')
+  })
+
+  it('fills {date} with today in the default prompt', () => {
+    const out = buildRequestMessages({ history: [msg({ role: 'user', content: 'Hi' })], model: textOnly })
+    const system = out[0]?.content ?? ''
+    expect(system).not.toContain('{date}')
+    expect(system).toContain(today)
+  })
+
+  it('a custom system prompt wins over the default', () => {
+    const out = buildRequestMessages({ systemPrompt: 'Be brief.', history: [msg({ role: 'user', content: 'Hi' })], model: textOnly })
+    expect(out[0]?.content).toBe('Be brief.')
+    expect(out[0]?.content).not.toContain('You are PocketMind')
   })
 
   it('skips errored, streaming and empty assistant messages but keeps stopped partials', () => {
@@ -46,7 +66,8 @@ describe('buildRequestMessages', () => {
       ],
       model: textOnly,
     })
-    expect(out.map((m) => `${m.role}:${m.content}`)).toEqual(['user:Q1', 'user:Q2', 'assistant:half an answer', 'user:Q3'])
+    expect(out[0]?.role).toBe('system')
+    expect(out.slice(1).map((m) => `${m.role}:${m.content}`)).toEqual(['user:Q1', 'user:Q2', 'assistant:half an answer', 'user:Q3'])
   })
 
   it('appends the web-search policy to the system message when search is on', () => {
@@ -75,18 +96,21 @@ describe('buildRequestMessages', () => {
 
   it('keeps attachments the model can read and drops the rest', () => {
     const history = [msg({ role: 'user', content: 'Look', attachments: [image, pdf] })]
-    expect(buildRequestMessages({ history, model: vision })).toEqual([{ role: 'user', content: 'Look', attachments: [image] }])
-    expect(buildRequestMessages({ history, model: textOnly })).toEqual([{ role: 'user', content: 'Look' }])
-    expect(buildRequestMessages({ history, model: { inputModalities: ['text', 'image', 'file'] } })[0]?.attachments).toEqual([image, pdf])
+    expect(buildRequestMessages({ history, model: vision })[1]).toEqual({ role: 'user', content: 'Look', attachments: [image] })
+    expect(buildRequestMessages({ history, model: textOnly })[1]).toEqual({ role: 'user', content: 'Look' })
+    expect(buildRequestMessages({ history, model: { inputModalities: ['text', 'image', 'file'] } })[1]?.attachments).toEqual([image, pdf])
   })
 
   it('uses a placeholder when an attachment-only message loses all its attachments', () => {
     const out = buildRequestMessages({ history: [msg({ role: 'user', content: '', attachments: [image] })], model: textOnly })
-    expect(out).toEqual([{ role: 'user', content: OMITTED_ATTACHMENT_TEXT }])
+    expect(out[0]?.content).toContain('You are PocketMind')
+    expect(out[1]).toEqual({ role: 'user', content: OMITTED_ATTACHMENT_TEXT })
   })
 
-  it('drops empty user messages without attachments', () => {
-    expect(buildRequestMessages({ history: [msg({ role: 'user', content: '  ' })], model: textOnly })).toEqual([])
+  it('keeps the default system message when history drops empty user messages', () => {
+    const out = buildRequestMessages({ history: [msg({ role: 'user', content: '  ' })], model: textOnly })
+    expect(out).toHaveLength(1)
+    expect(out[0]?.role).toBe('system')
   })
 })
 
@@ -117,6 +141,7 @@ describe('buildContinuationMessages', () => {
       partial: '   ',
     })
     expect(out).toEqual([
+      { role: 'system', content: DEFAULT_SYSTEM_PROMPT.replace('{date}', today) },
       { role: 'user', content: 'Look', attachments: [image] },
       { role: 'user', content: CONTINUE_PROMPT },
     ])

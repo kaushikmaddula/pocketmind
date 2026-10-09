@@ -110,10 +110,11 @@ export async function buildOpenRouterChatBody(req: ChatRequest): Promise<Json> {
   if (model.outputModalities.includes('image')) {
     body.modalities = model.outputModalities.includes('text') ? ['image', 'text'] : ['image']
   }
-  const effort = reasoningEffortFor(req)
+  const userEffort = reasoningEffortFor(req)
+  const effort = userEffort ?? (model.supportsReasoning ? 'medium' : undefined)
   if (effort) body.reasoning = { effort }
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
-  if (req.maxOutputTokens) body.max_tokens = req.maxOutputTokens
+  body.max_tokens = req.maxOutputTokens ?? 16384
   if (req.webSearch && model.supportsWebSearch) body.plugins = [{ id: 'web' }]
   return body
 }
