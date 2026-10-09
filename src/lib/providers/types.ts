@@ -21,6 +21,8 @@ export interface ChatRequest {
   routing?: RoutingPreference
   /** add provider prompt-caching hints (e.g. Anthropic cache_control via OpenRouter) so long chats re-read their prefix cheaply */
   promptCache?: boolean
+  /** stable per-conversation key for providers with automatic prefix caching (e.g. OpenAI prompt_cache_key) */
+  cacheKey?: string
   /** abort with a retryable ProviderError('network') if the stream sends no bytes for this long */
   idleTimeoutMs?: number
   signal?: AbortSignal
