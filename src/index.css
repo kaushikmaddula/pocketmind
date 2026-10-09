@@ -72,10 +72,16 @@
 @utility viewport-fixed {
   position: fixed;
   inset: 0;
+  /* iOS standalone sometimes reports the layout viewport shorter than the physical
+     screen (esp. after keyboard dismissal), leaving a tall blank band below the
+     shell. lvh / -webkit-fill-available track the real screen more reliably. */
+  min-height: 100lvh;
+  min-height: -webkit-fill-available;
 }
 /* Unlayered, so it wins over the @utility above regardless of cascade-layer order. */
 [data-keyboard='open'] .viewport-fixed {
   bottom: auto;
+  min-height: 0;
   height: var(--vvh, 100dvh);
   transform: translateY(var(--vvt, 0px));
 }
