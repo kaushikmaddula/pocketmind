@@ -5,10 +5,15 @@ import { useSettings } from '@/lib/settings'
 import type { Theme } from '@/lib/types'
 import { ChatScreen } from '@/features/chat/ChatScreen'
 import { PwaPrompts } from '@/features/pwa/PwaPrompts'
+import { LockGate } from '@/features/lock/LockGate'
+import { ensureBuiltInAssistants } from '@/lib/assistants'
 
 const WelcomeScreen = lazy(() => import('@/features/onboarding/WelcomeScreen').then((m) => ({ default: m.WelcomeScreen })))
 const SettingsScreen = lazy(() => import('@/features/settings/SettingsScreen').then((m) => ({ default: m.SettingsScreen })))
 const MemoryScreen = lazy(() => import('@/features/memory/MemoryScreen').then((m) => ({ default: m.MemoryScreen })))
+const AssistantsScreen = lazy(() => import('@/features/assistants/AssistantsScreen').then((m) => ({ default: m.AssistantsScreen })))
+const CompareScreen = lazy(() => import('@/features/compare/CompareScreen').then((m) => ({ default: m.CompareScreen })))
+const UsageScreen = lazy(() => import('@/features/usage/UsageScreen').then((m) => ({ default: m.UsageScreen })))
 
 function useApplyTheme(theme: Theme | undefined) {
   useEffect(() => {
@@ -28,17 +33,23 @@ export function App() {
   const settings = useSettings()
   const [location] = useLocation()
   useApplyTheme(settings?.theme)
+  useEffect(() => {
+    ensureBuiltInAssistants().catch((e: unknown) => console.warn('assistants seed failed', e))
+  }, [])
 
   if (!settings) return null
   if (!settings.onboarded && location !== '/welcome') return <Redirect to="/welcome" replace />
 
   return (
-    <>
+    <LockGate>
       <Suspense fallback={null}>
         <Switch>
           <Route path="/welcome" component={WelcomeScreen} />
           <Route path="/settings" component={SettingsScreen} />
           <Route path="/memory" component={MemoryScreen} />
+          <Route path="/assistants" component={AssistantsScreen} />
+          <Route path="/compare" component={CompareScreen} />
+          <Route path="/usage" component={UsageScreen} />
           <Route path="/c/:id">{(params) => <ChatScreen key={params.id} conversationId={params.id} />}</Route>
           <Route path="/">
             <ChatScreen key="new" />
@@ -50,6 +61,6 @@ export function App() {
       </Suspense>
       <Toaster />
       <PwaPrompts />
-    </>
+    </LockGate>
   )
 }

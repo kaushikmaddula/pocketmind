@@ -1,4 +1,4 @@
-import type { Attachment, ModelInfo, ReasoningEffort, Usage } from '@/lib/types'
+import type { Attachment, Citation, ModelInfo, ReasoningEffort, Usage } from '@/lib/types'
 import type { ProviderErrorCode } from './errors'
 
 export interface ChatRequestMessage {
@@ -15,6 +15,8 @@ export interface ChatRequest {
   reasoningEffort?: ReasoningEffort
   temperature?: number
   maxOutputTokens?: number
+  /** use provider-native web search (only when model.supportsWebSearch) */
+  webSearch?: boolean
   signal?: AbortSignal
 }
 
@@ -22,6 +24,8 @@ export interface StreamCallbacks {
   onText(delta: string): void
   onReasoning?(delta: string): void
   onImage?(image: { mimeType: string; blob: Blob }): void
+  /** full, de-duplicated list of sources so far (replace, don't append) */
+  onCitations?(citations: Citation[]): void
 }
 
 export interface ChatResult {

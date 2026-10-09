@@ -5,3 +5,6 @@ dev-dist
 .vercel
 .superpowers
 coverage
+
+.vercel
+.env*

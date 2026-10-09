@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Conversation, Memory, Message, ModelInfo, Settings } from './types'
+import type { Assistant, Conversation, Memory, Message, ModelInfo, SavedPrompt, Settings } from './types'
 
 export interface SettingsRow extends Settings {
   id: 'settings'
@@ -20,6 +20,8 @@ export class PocketMindDB extends Dexie {
   models!: EntityTable<ModelInfo, 'key'>
   settings!: EntityTable<SettingsRow, 'id'>
   meta!: EntityTable<CatalogMeta, 'id'>
+  assistants!: EntityTable<Assistant, 'id'>
+  prompts!: EntityTable<SavedPrompt, 'id'>
 
   constructor() {
     super('pocketmind')
@@ -30,6 +32,10 @@ export class PocketMindDB extends Dexie {
       models: 'key, provider',
       settings: 'id',
       meta: 'id',
+    })
+    this.version(2).stores({
+      assistants: 'id, updatedAt',
+      prompts: 'id, updatedAt',
     })
   }
 }

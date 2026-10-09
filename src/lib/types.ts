@@ -35,6 +35,10 @@ export interface ModelInfo {
   pricing?: ModelPricing
   supportsReasoning: boolean
   supportsTools: boolean
+  /** provider-native web search is available for this model */
+  supportsWebSearch?: boolean
+  /** accepted reasoning effort levels when only a subset is supported */
+  reasoningEfforts?: Exclude<ReasoningEffort, 'default'>[]
   /** 'image' = image-generation-only endpoint (e.g. OpenAI/xAI images API) */
   kind: 'chat' | 'image'
   free?: boolean
@@ -64,6 +68,11 @@ export interface Usage {
   costUsd?: number
 }
 
+export interface Citation {
+  url: string
+  title?: string
+}
+
 export type MessageRole = 'user' | 'assistant'
 export type MessageStatus = 'streaming' | 'done' | 'error' | 'stopped'
 
@@ -84,6 +93,10 @@ export interface Message {
   usage?: Usage
   /** true when a memory was added/updated from this turn */
   memoryUpdated?: boolean
+  /** web sources used for this answer */
+  citations?: Citation[]
+  /** the stream was cut off (app backgrounded / network drop) and can be continued */
+  interrupted?: boolean
   createdAt: number
 }
 
@@ -96,7 +109,35 @@ export interface Conversation {
   reasoningEffort?: ReasoningEffort
   /** false = incognito: memory is neither read nor written */
   memoryEnabled: boolean
+  /** provider-native web search on for this chat */
+  webSearch?: boolean
+  /** Assistant this chat was started with */
+  assistantId?: string
   pinned?: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface Assistant {
+  id: string
+  name: string
+  /** single emoji shown as the avatar */
+  emoji: string
+  /** becomes the conversation's system prompt */
+  instructions: string
+  /** preferred model; falls back to the default model when unavailable */
+  modelKey?: string
+  memoryEnabled: boolean
+  webSearch?: boolean
+  builtIn?: boolean
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SavedPrompt {
+  id: string
+  title: string
+  text: string
   createdAt: number
   updatedAt: number
 }
@@ -130,6 +171,25 @@ export interface Settings {
   memoryEnabled: boolean
   autoMemory: boolean
   onboarded: boolean
+  lock?: LockSettings
+  voice: VoiceSettings
+}
+
+export interface LockSettings {
+  /** base64 PBKDF2-SHA256 hash of the PIN */
+  pinHash: string
+  /** base64 salt */
+  salt: string
+  iterations: number
+  /** lock after the app has been hidden/idle this long; 0 = immediately */
+  autoLockMinutes: number
+}
+
+export interface VoiceSettings {
+  /** OpenAI TTS voice id or a speechSynthesis voice URI */
+  ttsVoice?: string
+  /** send the message automatically after dictation */
+  autoSend?: boolean
 }
 
 /** Title given to a conversation on creation; onTurnComplete replaces it with a generated title. */
@@ -143,4 +203,5 @@ export const DEFAULT_SETTINGS: Settings = {
   memoryEnabled: true,
   autoMemory: true,
   onboarded: false,
+  voice: {},
 }
