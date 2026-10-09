@@ -11,6 +11,7 @@ const CSP = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
+  "media-src 'self' blob: data:",
   "font-src 'self' data:",
   "connect-src 'self' https://openrouter.ai https://api.openai.com https://api.x.ai https://*.x.ai https://*.openai.com https://*.blob.core.windows.net",
   "worker-src 'self' blob:",
