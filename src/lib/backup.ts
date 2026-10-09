@@ -1,5 +1,6 @@
 import { db } from './db'
 import { getSettings } from './settings'
+import { APP_VERSION } from './version'
 import {
   PROVIDER_IDS,
   type ApiKeys,
@@ -234,4 +235,104 @@ function isBackupMessage(v: unknown): v is BackupMessage {
     typeof v.content === 'string' &&
     typeof v.createdAt === 'number'
   )
+}
+
+// ---------------------------------------------------------------------------
+// Versioned whole-database serializer (lane 5).
+// The canonical export/import surface for backups AND the future cloud-sync
+// lane: exportDb() output is the payload the cloud-sync lane will encrypt and
+// sync. Keep this module pure (no UI imports). The legacy BackupFile /
+// exportBackup / importBackup flows above are the existing user-facing flows;
+// they stay as-is.
+// ---------------------------------------------------------------------------
+
+/** Backup payload format version. Bump ONLY when the Dexie schema changes incompatibly. */
+export const CURRENT_SCHEMA_VERSION = 1
+
+export interface BackupPayload {
+  app: typeof APP
+  appVersion: string
+  schemaVersion: number
+  exportedAt: string
+  /** Every Dexie table, enumerated at runtime so new tables can't go stale. */
+  tables: Record<string, unknown[]>
+}
+
+export interface DbImportSummary {
+  /** Rows restored, per table. */
+  restored: Record<string, number>
+  /** Backup tables skipped because they don't exist in the current schema. */
+  skippedTables: string[]
+  /** e.g. an appVersion mismatch note. */
+  note?: string
+}
+
+/** Serialize the whole live database to a versioned payload. */
+export async function exportDb(): Promise<BackupPayload> {
+  const tables: Record<string, unknown[]> = {}
+  await db.transaction('r', db.tables, async () => {
+    for (const table of db.tables) {
+      const rows = await table.toArray()
+      // Message attachments/images hold Blobs, which JSON can't carry.
+      tables[table.name] = table.name === 'messages' ? await Promise.all((rows as Message[]).map(serializeMessage)) : rows
+    }
+  })
+  return {
+    app: APP,
+    appVersion: APP_VERSION,
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    tables,
+  }
+}
+
+/**
+ * Restore an exportDb() payload, replacing ALL current data in one Dexie
+ * transaction. Confirmation and reload are the caller's job. Backup tables
+ * missing from the current schema are skipped, not an error.
+ */
+export async function importDb(payload: unknown): Promise<DbImportSummary> {
+  const parsed = validateBackupPayload(payload)
+  const skippedTables: string[] = []
+  const restored: Record<string, number> = {}
+  await db.transaction('rw', db.tables, async () => {
+    for (const [name, rows] of Object.entries(parsed.tables)) {
+      if (!db.tables.some((t) => t.name === name)) {
+        skippedTables.push(name)
+        continue
+      }
+      const table = db.table(name)
+      await table.clear()
+      const clean = name === 'messages' ? rows.filter(isBackupMessage).map(deserializeMessage) : rows
+      if (clean.length) await table.bulkPut(clean)
+      restored[name] = clean.length
+    }
+  })
+  return {
+    restored,
+    skippedTables,
+    note:
+      parsed.appVersion !== APP_VERSION
+        ? `Backup was made with PocketMind ${parsed.appVersion} — restored anyway.`
+        : undefined,
+  }
+}
+
+function validateBackupPayload(payload: unknown): BackupPayload {
+  if (!isRecord(payload) || payload.app !== APP) throw new BackupError("This isn't a PocketMind backup.")
+  const tables = payload.tables
+  if (!isRecord(tables)) throw new BackupError("That file doesn't look like a PocketMind backup.")
+  for (const rows of Object.values(tables)) {
+    if (!Array.isArray(rows)) throw new BackupError("That file doesn't look like a PocketMind backup.")
+  }
+  if (typeof payload.schemaVersion === 'number' && payload.schemaVersion > CURRENT_SCHEMA_VERSION) {
+    throw new BackupError('This backup was made by a newer version of PocketMind.')
+  }
+  return {
+    app: APP,
+    appVersion: typeof payload.appVersion === 'string' ? payload.appVersion : 'unknown',
+    schemaVersion: typeof payload.schemaVersion === 'number' ? payload.schemaVersion : 0,
+    exportedAt: typeof payload.exportedAt === 'string' ? payload.exportedAt : '',
+    tables: tables as Record<string, unknown[]>,
+  }
 }
