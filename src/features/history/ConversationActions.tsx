@@ -4,6 +4,7 @@ import { Pencil, Pin, PinOff, Trash } from 'lucide-react'
 import { Button, ListRow, Sheet, TextField, toast } from '@/components/ui'
 import { db, deleteConversation } from '@/lib/db'
 import type { Conversation } from '@/lib/types'
+import { stopReply } from '@/features/chat/chatController'
 import { ConfirmSheet } from './ConfirmSheet'
 
 export type ConversationSheet = 'menu' | 'rename' | 'delete'
@@ -53,6 +54,8 @@ export function ConversationActions({ conversation, sheet, onSheet, activeId }: 
 
   const remove = async () => {
     try {
+      // Stop a reply in flight first: otherwise the stream keeps running after its chat is gone, burning API quota.
+      stopReply(id)
       await deleteConversation(id)
       close()
       if (id === activeId) navigate('/', { replace: true })

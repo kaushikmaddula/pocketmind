@@ -40,6 +40,11 @@ export function stopReply(conversationId: string): void {
   runs.get(conversationId)?.stop()
 }
 
+/** Aborts every in-flight reply. Call before wiping conversations so deleted chats don't keep burning API quota. */
+export function stopAllRuns(): void {
+  for (const run of runs.values()) run.stop()
+}
+
 const nextFrame: (cb: () => void) => number =
   typeof requestAnimationFrame === 'function' ? (cb) => requestAnimationFrame(cb) : (cb) => window.setTimeout(cb, 16)
 const cancelFrame: (id: number) => void =
@@ -346,7 +351,15 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       settings.memoryEnabled && conversation.memoryEnabled ? await buildMemoryPrompt().catch(() => null) : null
     if (settled) return
 
-    const input = { systemPrompt: conversation.systemPrompt, memoryPrompt, history, model }
+    const input = {
+      systemPrompt: conversation.systemPrompt,
+      memoryPrompt,
+      history,
+      model,
+      // same condition that enables the provider's web-search plugin below:
+      // when search is on, the model also gets the search-judgment policy
+      webSearch: conversation.webSearch && model.supportsWebSearch,
+    }
     const result = await streamChat(
       {
         model,
@@ -392,7 +405,8 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
     const usage = mergeUsage(base?.usage, withCost(result.usage, model, images.length - baseImageCount))
     if (!(await settle({ status: 'done', ...(usage ? { usage } : {}) }))) return
     try {
-      await db.conversations.update(conversationId, { updatedAt: Date.now(), modelKey: model.key })
+      // modelKey is written at send/regenerate/edit/continue time; don't clobber a model the user picked mid-stream.
+      await db.conversations.update(conversationId, { updatedAt: Date.now() })
       await touchRecentModel(model.key)
     } finally {
       void onTurnComplete(conversationId, id).catch(() => undefined)

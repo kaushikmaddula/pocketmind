@@ -6,6 +6,7 @@ import { Button, ListGroup, ListRow, Sheet, Spinner, Switch, toast } from '@/com
 import { BackupError, backupFileName, exportBackup, importBackup } from '@/lib/backup'
 import { db } from '@/lib/db'
 import { getSettings } from '@/lib/settings'
+import { stopAllRuns } from '@/features/chat/chatController'
 import { syncCatalog } from './catalogSync'
 import { ConfirmSheet } from './ConfirmSheet'
 import { saveFile } from './saveFile'
@@ -41,6 +42,8 @@ export function DataSection() {
   }
 
   const deleteChats = async () => {
+    // In-flight replies would otherwise keep streaming (and billing) after their chats are gone.
+    stopAllRuns()
     await db.transaction('rw', db.conversations, db.messages, async () => {
       await db.messages.clear()
       await db.conversations.clear()
@@ -49,6 +52,7 @@ export function DataSection() {
   }
 
   const resetApp = async () => {
+    stopAllRuns()
     await db.transaction('rw', db.tables, async () => {
       await Promise.all(db.tables.map((t) => t.clear()))
     })
