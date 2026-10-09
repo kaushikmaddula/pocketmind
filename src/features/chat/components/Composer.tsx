@@ -270,8 +270,10 @@ export function Composer({
   const searchable = !!model?.supportsWebSearch
 
   return (
-    // pb-safe collapses to 0 while the keyboard is open, so the box sits right on top of it
-    <div className="shrink-0 px-2.5 pt-1 pb-safe">
+    // pb-safe collapses to 0 while the keyboard is open, so the box sits right on top of it.
+    // bg-bg paints the safe-area padding with the app background so it can never
+    // show a dark backing layer beneath it on iOS (the reported black bar).
+    <div className="shrink-0 bg-bg px-2.5 pt-1 pb-safe">
       {!online ? (
         <p className="flex items-center gap-1.5 px-2 pb-1.5 text-[13px] text-muted" role="status">
           <WifiOff className="size-3.5 shrink-0" aria-hidden />
