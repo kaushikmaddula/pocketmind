@@ -1,11 +1,13 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { jsonResponse, mockFetch } from '@/lib/providers/__tests__/helpers'
 import { updateSettings } from '@/lib/settings'
+import { cancelIdleRefresh } from '../autoRefresh'
 import { useModel, useModels } from '../index'
 import { fingerprintKeys } from '../fingerprint'
 import { resetPublicCatalogCache } from '../publicCatalog'
+import { STALE_MS } from '../refresh'
 
 beforeEach(async () => {
   resetPublicCatalogCache()
@@ -15,6 +17,10 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  // unmount first: a still-mounted hook would react to the next test's db reset with a real refresh
+  cleanup()
+  cancelIdleRefresh()
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
@@ -56,6 +62,33 @@ describe('useModels', () => {
     await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4.1']))
     await new Promise((r) => setTimeout(r, 20))
     expect(calls).toHaveLength(0)
+  })
+
+  it('defers refreshing a stale but populated cache to idle time', async () => {
+    const keys = { openai: 'sk-test-stale-0123456789' }
+    await updateSettings({ keys })
+    await db.models.put({
+      key: 'openai:gpt-4.1',
+      provider: 'openai',
+      id: 'gpt-4.1',
+      name: 'GPT-4.1',
+      inputModalities: ['text'],
+      outputModalities: ['text'],
+      supportsReasoning: false,
+      supportsTools: true,
+      kind: 'chat',
+    })
+    await db.meta.put({ id: 'catalog', fetchedAt: Date.now() - STALE_MS - 1, keysFingerprint: fingerprintKeys(keys) })
+    const idle: (() => void)[] = []
+    vi.stubGlobal('requestIdleCallback', (cb: () => void) => idle.push(cb))
+    const calls = mockFetch(openaiOnly)
+    const { result } = renderHook(() => useModels())
+    await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4.1']))
+    await waitFor(() => expect(idle).toHaveLength(1), { timeout: 3000 })
+    expect(calls).toHaveLength(0)
+    idle[0]!()
+    await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4o-mini', 'openai:o3']))
+    expect(calls.filter((c) => c.url === 'https://api.openai.com/v1/models')).toHaveLength(1)
   })
 
   it('useModel looks up one model live', async () => {

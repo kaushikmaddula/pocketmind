@@ -1,7 +1,8 @@
-import { memo, useMemo } from 'react'
+import { memo, useEffect, useMemo } from 'react'
 import { Link } from 'wouter'
 import { Sparkles } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { timing } from '@/lib/engine/timing'
 import type { Citation, Message } from '@/lib/types'
 import { SourcesList } from '@/features/search/SourcesList'
 import { useLiveReply } from '../chatStore'
@@ -30,10 +31,11 @@ export interface AssistantMessageProps {
 const NO_CITATIONS: Citation[] = []
 
 /** ChatGPT-style dot shown until the first token arrives; one text line tall so the answer replaces it in place. */
-function WaitingDot() {
+function WaitingDot({ retrying }: { retrying: boolean }) {
   return (
-    <div className="flex h-7 items-center" role="status" aria-label="Waiting for reply">
+    <div className="flex h-7 items-center gap-2.5" role="status" aria-label={retrying ? 'Retrying' : 'Waiting for reply'}>
       <span className="animate-pulse-dot size-3 rounded-full bg-text" />
+      {retrying && <span className="animate-fade-up text-[13px] text-muted">Retrying…</span>}
     </div>
   )
 }
@@ -62,6 +64,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   const waiting = streaming && !shown.trim() && !reasoning && images.length === 0
   const ready = status !== 'streaming' && !revealing
   const interrupted = status === 'stopped' && !!message.interrupted
+  const painted = streaming && !waiting
+
+  useEffect(() => {
+    if (painted) timing.firstPaint(message.id)
+  }, [painted, message.id])
 
   return (
     <article
@@ -70,7 +77,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       aria-busy={writing || undefined}
     >
       {reasoning && <ThinkingBlock messageId={message.id} text={reasoning} streaming={streaming} answerStarted={!!text || images.length > 0} />}
-      {waiting && <WaitingDot />}
+      {waiting && <WaitingDot retrying={!!live?.retrying} />}
       {shown && <Markdown text={shown} streaming={writing} />}
       {images.length > 0 && (
         <div className="mt-2">

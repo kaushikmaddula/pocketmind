@@ -8,6 +8,8 @@ export function totalTokens(usage: Usage | undefined): number | undefined {
 
 export interface ChatTotals {
   tokens: number
+  /** input tokens served from the provider's prompt cache */
+  cachedTokens: number
   costUsd: number
   /** at least one message reported a cost */
   hasCost: boolean
@@ -15,16 +17,18 @@ export interface ChatTotals {
 
 export function chatTotals(messages: Pick<Message, 'usage'>[]): ChatTotals {
   let tokens = 0
+  let cachedTokens = 0
   let costUsd = 0
   let hasCost = false
   for (const m of messages) {
     tokens += totalTokens(m.usage) ?? 0
+    cachedTokens += m.usage?.cachedInputTokens ?? 0
     if (m.usage?.costUsd !== undefined) {
       costUsd += m.usage.costUsd
       hasCost = true
     }
   }
-  return { tokens, costUsd, hasCost }
+  return { tokens, cachedTokens, costUsd, hasCost }
 }
 
 /** "GPT-4o · $0.0012 · 1.2k tokens" (`withTokens: false` → "GPT-4o · $0.0012") */
@@ -39,7 +43,7 @@ export function mergeUsage(a: Usage | undefined, b: Usage | undefined): Usage | 
   if (!a) return b
   if (!b) return a
   const out: Usage = {}
-  for (const key of ['inputTokens', 'outputTokens', 'reasoningTokens', 'costUsd'] as const) {
+  for (const key of ['inputTokens', 'cachedInputTokens', 'cacheWriteTokens', 'outputTokens', 'reasoningTokens', 'costUsd'] as const) {
     if (a[key] !== undefined || b[key] !== undefined) out[key] = (a[key] ?? 0) + (b[key] ?? 0)
   }
   return out
@@ -70,6 +74,7 @@ function sameUsage(a: Usage | undefined, b: Usage | undefined): boolean {
     (a?.inputTokens === b?.inputTokens &&
       a?.outputTokens === b?.outputTokens &&
       a?.reasoningTokens === b?.reasoningTokens &&
+      a?.cachedInputTokens === b?.cachedInputTokens &&
       a?.costUsd === b?.costUsd)
   )
 }

@@ -71,8 +71,11 @@ export class SSEParser {
   }
 }
 
-/** Yields SSE events from a fetch body. Cancels the underlying stream if the consumer stops early. */
-export async function* readSSE(body: ReadableStream<Uint8Array>): AsyncGenerator<SSEEvent> {
+/**
+ * Yields SSE events from a fetch body. Cancels the underlying stream if the consumer stops early.
+ * `onChunk` runs for every received chunk, keepalive comments included.
+ */
+export async function* readSSE(body: ReadableStream<Uint8Array>, onChunk?: () => void): AsyncGenerator<SSEEvent> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   const queue: SSEEvent[] = []
@@ -82,6 +85,7 @@ export async function* readSSE(body: ReadableStream<Uint8Array>): AsyncGenerator
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
+      onChunk?.()
       parser.feed(decoder.decode(value, { stream: true }))
       while (queue.length) yield queue.shift()!
     }

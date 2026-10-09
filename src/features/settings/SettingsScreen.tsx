@@ -13,6 +13,7 @@ import { KeysSection } from './KeysSection'
 import { MemorySection } from './MemorySection'
 import { ModelsSection } from './ModelsSection'
 import { MoreSection } from './MoreSection'
+import { SpeedSection } from './SpeedSection'
 
 /** Tapping the version 5 times toggles the hidden layout inspector. */
 function VersionFooter() {
@@ -47,6 +48,7 @@ export function SettingsScreen() {
           <div className="mx-auto flex max-w-xl flex-col gap-6 pt-2 pb-safe">
             <KeysSection settings={settings} />
             <ModelsSection settings={settings} />
+            <SpeedSection settings={settings} />
             <MemorySection settings={settings} />
             <LockSettingsSection />
             <AppearanceSection settings={settings} />

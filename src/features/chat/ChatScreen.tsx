@@ -5,6 +5,7 @@ import { Screen, toast } from '@/components/ui'
 import { getAssistant } from '@/lib/assistants'
 import { useModels } from '@/lib/catalog'
 import { db, messagesFor } from '@/lib/db'
+import { contextMeter, outputCapFor, peekMemoryPrompt, warmAtStartup, warmProvider } from '@/lib/engine'
 import { rememberFromMessage } from '@/lib/memory'
 import { useSettings } from '@/lib/settings'
 import type { Assistant, Attachment, Message, ModelInfo } from '@/lib/types'
@@ -116,6 +117,27 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   }, [list])
   const historyKinds = useMemo(() => (kindsKey ? (kindsKey.split(',') as Attachment['kind'][]) : []), [kindsKey])
   const totals = useMemo(() => chatTotals(list), [list])
+  const meter = useMemo(() => {
+    if (!settingsOpen || !model || !conversation || list.length === 0) return undefined
+    return contextMeter({
+      model,
+      history: list.filter((m) => m.status !== 'streaming'),
+      systemPrompt: conversation.systemPrompt,
+      memoryPrompt: settings?.memoryEnabled && conversation.memoryEnabled ? (peekMemoryPrompt() ?? null) : null,
+      webSearch: !!(conversation.webSearch && model.supportsWebSearch),
+      summary: conversation.summary,
+      maxOutputTokens: outputCapFor(model),
+      autoCompact: settings?.autoCompact !== false,
+    })
+  }, [settingsOpen, model, conversation, list, settings])
+
+  // Warm connections: every configured provider once after the first paint, then whichever one a model switch picks.
+  useEffect(() => {
+    if (settings) warmAtStartup(settings)
+  }, [settings])
+  useEffect(() => {
+    if (hasKey) warmProvider(provider)
+  }, [modelKey, provider, hasKey])
 
   const latest = useRef({ model, canChat, online, prefs, pendingAssistantId, modelFromAssistant, modelMap, settings })
   useLayoutEffect(() => {
@@ -356,6 +378,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
         efforts={effortOptions(model)}
         globalMemoryEnabled={settings?.memoryEnabled ?? true}
         totals={totals}
+        context={meter}
         conversationId={conversationId}
       />
       <ImageViewer image={viewerImage} onClose={closeViewer} />

@@ -1,10 +1,11 @@
-import { withCost } from '@/lib/cost'
-import type { ModelInfo, ModelPricing, ReasoningEffort, Usage } from '@/lib/types'
+import { withCost, type CachePricing } from '@/lib/cost'
+import type { ModelInfo, ReasoningEffort, Usage } from '@/lib/types'
 import { onlyText, userContentParts } from './content'
 import { completeDraft, prettifyModelId, type DraftModel } from './drafts'
 import { base64ToBlob } from './encoding'
 import { ProviderError } from './errors'
 import { authHeaders, jsonHeaders, requestJson } from './http'
+import { promptCacheKey } from './promptCache'
 import { streamResponsesApi, toResponsesPart, type ResponsesContent } from './responses'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
 import { isObj, num, reasoningEffortFor, roundNum, str, toModalities, type Json } from './util'
@@ -34,12 +35,15 @@ export function xaiImagePrice(raw: Json): number | undefined {
   return roundNum(v >= 100_000 ? v / 1e10 : v / 100)
 }
 
-function chatPricing(raw: Json): ModelPricing | undefined {
-  const pricing: ModelPricing = {}
+function chatPricing(raw: Json): CachePricing | undefined {
+  const pricing: CachePricing = {}
   const input = xaiPerMTok(raw.prompt_text_token_price)
   const output = xaiPerMTok(raw.completion_text_token_price)
+  // 0 means "not listed" here, not free cache reads.
+  const cached = xaiPerMTok(raw.cached_prompt_text_token_price)
   if (input !== undefined) pricing.inputPerMTok = input
   if (output !== undefined) pricing.outputPerMTok = output
+  if (input !== undefined && cached) pricing.cacheReadPerMTok = cached
   return Object.keys(pricing).length ? pricing : undefined
 }
 
@@ -184,6 +188,8 @@ export async function buildXaiResponsesBody(req: ChatRequest): Promise<Json> {
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
   // The multi-agent variant rejects an output cap.
   if (req.maxOutputTokens && !/multi-agent/.test(model.id)) body.max_output_tokens = req.maxOutputTokens
+  // Same as the x-grok-conv-id header: keeps a chat on the server that holds its prompt cache.
+  if (req.cacheKey) body.prompt_cache_key = promptCacheKey(req.cacheKey)
   return body
 }
 
@@ -191,7 +197,15 @@ export async function streamXai(req: ChatRequest, cb: StreamCallbacks): Promise<
   const body = await buildXaiResponsesBody(req)
   const run = () =>
     streamResponsesApi(
-      { provider: 'xai', url: `${XAI_BASE}/responses`, headers: jsonHeaders(req.apiKey), body, model: req.model, signal: req.signal },
+      {
+        provider: 'xai',
+        url: `${XAI_BASE}/responses`,
+        headers: jsonHeaders(req.apiKey),
+        body,
+        model: req.model,
+        signal: req.signal,
+        idleTimeoutMs: req.idleTimeoutMs,
+      },
       cb,
     )
   try {

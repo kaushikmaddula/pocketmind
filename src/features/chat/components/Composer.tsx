@@ -15,6 +15,7 @@ import {
 import { ArrowUp, Plus, Square, TriangleAlert, WifiOff } from 'lucide-react'
 import type { Attachment, ModelInfo } from '@/lib/types'
 import { cn } from '@/lib/cn'
+import { warmProvider } from '@/lib/engine/warm'
 import { newId } from '@/lib/id'
 import { IconButton, toast } from '@/components/ui'
 import { PromptMenu } from '@/features/assistants/PromptMenu'
@@ -172,6 +173,8 @@ export function Composer({
 
   useLayoutEffect(() => autoGrow(textareaRef.current, MAX_INPUT_PX), [text])
 
+  const warm = () => warmProvider(model?.provider)
+
   const sendable = imageModel ? !!text.trim() : !!text.trim() || attachments.length > 0 || textFiles.length > 0
   const canSend = sendable && !!model && online && !disabled && !streaming && pending === 0
 
@@ -323,7 +326,12 @@ export function Composer({
             placeholder={imageModel ? 'Describe an image…' : 'Ask anything'}
             enterKeyHint={finePointer ? 'send' : 'enter'}
             autoComplete="off"
-            onChange={(e) => updateText(e.target.value)}
+            onFocus={warm}
+            onChange={(e) => {
+              // first keystroke of a draft: the send is coming, get the connection ready
+              if (!text && e.target.value) warm()
+              updateText(e.target.value)
+            }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[16px] leading-6 text-text outline-none placeholder:text-muted disabled:opacity-60"

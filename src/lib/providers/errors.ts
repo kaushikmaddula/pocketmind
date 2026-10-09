@@ -13,16 +13,31 @@ export type ProviderErrorCode =
   | 'aborted'
   | 'unknown'
 
+export interface ProviderErrorExtra {
+  /** how long the provider asked us to wait before retrying (Retry-After header or "try again in 20s") */
+  retryAfterMs?: number
+  /** the stream went quiet for longer than ChatRequest.idleTimeoutMs */
+  stalled?: boolean
+  /** the provider's wording points at a passing server-side failure (overloaded, server_error, ...) */
+  transient?: boolean
+}
+
 export class ProviderError extends Error {
   readonly code: ProviderErrorCode
   readonly provider: ProviderId
   readonly status?: number
-  constructor(provider: ProviderId, code: ProviderErrorCode, message: string, status?: number) {
+  readonly retryAfterMs?: number
+  readonly stalled?: boolean
+  readonly transient?: boolean
+  constructor(provider: ProviderId, code: ProviderErrorCode, message: string, status?: number, extra: ProviderErrorExtra = {}) {
     super(message)
     this.name = 'ProviderError'
     this.provider = provider
     this.code = code
     this.status = status
+    if (extra.retryAfterMs !== undefined) this.retryAfterMs = extra.retryAfterMs
+    if (extra.stalled) this.stalled = true
+    if (extra.transient) this.transient = true
   }
 }
 
@@ -154,10 +169,77 @@ export function describeError(provider: ProviderId, code: ProviderErrorCode, det
   return `${head}: ${clean}`
 }
 
-export function providerError(provider: ProviderId, info: ErrorInfo, status?: number): ProviderError {
+const RE_TRANSIENT = /overload|server_error|server error|server had an error|internal[ _]error|temporar(il)?y unavailable|service unavailable|bad gateway|gateway time-?out|timed out|timeout|try again later|capacity|upstream connect/i
+
+export function providerError(provider: ProviderId, info: ErrorInfo, status?: number, retryAfterMs?: number): ProviderError {
   const effective = status ?? info.status
   const code = classifyError(effective, info)
-  return new ProviderError(provider, code, describeError(provider, code, info.message), effective)
+  const text = [info.message, info.code, info.type].filter(Boolean).join(' ')
+  return new ProviderError(provider, code, describeError(provider, code, info.message), effective, {
+    retryAfterMs: retryAfterMs ?? retryHintMs(info.message),
+    transient: code === 'unknown' && RE_TRANSIENT.test(text),
+  })
+}
+
+export function stalledError(provider: ProviderId): ProviderError {
+  return new ProviderError(provider, 'network', 'The provider stopped responding.', undefined, { stalled: true })
+}
+
+/** `Retry-After` value (delay in seconds or an HTTP date) in ms. */
+export function parseRetryAfter(value: string | null | undefined, now = Date.now()): number | undefined {
+  const v = value?.trim()
+  if (!v) return undefined
+  if (/^\d+(\.\d+)?$/.test(v)) return Math.round(Number(v) * 1000)
+  const at = Date.parse(v)
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now)
+}
+
+const UNIT_MS: [RegExp, number][] = [
+  [/^(ms|milliseconds?)$/, 1],
+  [/^(h|hrs?|hours?)$/, 3_600_000],
+  [/^(m|mins?|minutes?)$/, 60_000],
+  [/^(s|secs?|seconds?)$/, 1000],
+]
+const DURATION = String.raw`\d+(?:\.\d+)?\s*(?:milliseconds?|ms|minutes?|mins?|m|hours?|hrs?|h|seconds?|secs?|s)(?![a-z])`
+
+const RE_RETRY_HINT = new RegExp(String.raw`(?:try again|retry)(?: in| after)\s+((?:${DURATION}\s*)+)`, 'i')
+
+/** "Please try again in 1m20.5s" / "retry after 30 seconds" → ms. Browsers hide Retry-After from most providers' CORS responses. */
+export function retryHintMs(message: string | undefined): number | undefined {
+  if (!message) return undefined
+  const m = RE_RETRY_HINT.exec(message)
+  if (!m?.[1]) return undefined
+  let total = 0
+  for (const part of m[1].matchAll(/(\d+(?:\.\d+)?)\s*([a-z]+)/gi)) {
+    const unit = part[2]!.toLowerCase()
+    const factor = UNIT_MS.find(([re]) => re.test(unit))?.[1]
+    if (factor) total += Number(part[1]) * factor
+  }
+  return Math.round(total)
+}
+
+const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 529])
+const RE_DAILY = /per[ -]?day|daily/i
+
+/** True when sending the same request again may succeed: rate limits, 5xx / overloaded, network drops, stalls. */
+export function isRetryable(err: unknown): boolean {
+  if (!(err instanceof ProviderError)) return false
+  switch (err.code) {
+    case 'aborted':
+    case 'invalid_key':
+    case 'insufficient_credits':
+    case 'context_too_long':
+    case 'content_filtered':
+      return false
+    case 'rate_limited':
+      // daily quotas (e.g. OpenRouter free-models-per-day) won't reset within a retry window
+      return !RE_DAILY.test(err.message)
+    case 'network':
+      return true
+    default:
+      if (err.status !== undefined && RETRY_STATUS.has(err.status)) return true
+      return err.code === 'unknown' && !!err.transient
+  }
 }
 
 function isAbort(err: unknown): boolean {

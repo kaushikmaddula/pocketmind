@@ -19,6 +19,10 @@ export interface ModelPricing {
   outputPerMTok?: number
   /** USD per generated image */
   perImage?: number
+  /** USD per 1M cached input tokens read */
+  cacheReadPerMTok?: number
+  /** USD per 1M input tokens written to the cache */
+  cacheWritePerMTok?: number
 }
 
 export interface ModelInfo {
@@ -63,6 +67,10 @@ export interface GeneratedImage {
 
 export interface Usage {
   inputTokens?: number
+  /** input tokens served from the provider's prompt cache */
+  cachedInputTokens?: number
+  /** input tokens written to the provider's prompt cache */
+  cacheWriteTokens?: number
   outputTokens?: number
   reasoningTokens?: number
   costUsd?: number

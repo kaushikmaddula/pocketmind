@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ClipboardCopy, Share } from 'lucide-react'
 import { Sheet, Spinner, Switch, TextArea, toast } from '@/components/ui'
 import { conversationToMarkdown, shareConversation } from '@/lib/exportChat'
+import type { ContextMeter } from '@/lib/engine'
 import { formatCost, formatTokens } from '@/lib/format'
 import type { ReasoningEffort } from '@/lib/types'
 import type { ChatTotals } from '../messageUtils'
@@ -24,6 +25,8 @@ interface ChatSettingsSheetProps {
   efforts: ReasoningEffort[]
   globalMemoryEnabled: boolean
   totals: ChatTotals
+  /** what the next request would carry; omitted for an empty chat */
+  context?: ContextMeter
   /** saved chat to share; omitted on the new-chat screen */
   conversationId?: string
 }
@@ -65,11 +68,36 @@ function SystemPromptField({ value, onCommit }: { value: string; onCommit(value:
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="flex flex-col rounded-2xl bg-surface-2 px-4 py-3">
       <span className="text-[13px] text-muted">{label}</span>
       <span className="text-[17px] font-semibold tabular-nums">{value}</span>
+      {hint && <span className="text-[12px] text-muted tabular-nums">{hint}</span>}
+    </div>
+  )
+}
+
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? '' : 's'}`
+}
+
+/** "Context ≈ 12k / 64k tokens · 8 earlier messages summarized" */
+export function contextLabel({ tokens, window, summarized, dropped }: ContextMeter): string {
+  const parts = [`Context ≈ ${formatTokens(tokens)} / ${formatTokens(window)} tokens`]
+  if (summarized > 0) parts.push(`${plural(summarized, 'earlier message')} summarized`)
+  if (dropped > 0) parts.push(`${plural(dropped, 'earlier message')} not sent`)
+  return parts.join(' · ')
+}
+
+function ContextRow({ meter }: { meter: ContextMeter }) {
+  const fill = Math.min(100, Math.round((meter.tokens / Math.max(1, meter.window)) * 100))
+  return (
+    <div className="flex flex-col gap-2 rounded-2xl bg-surface-2 px-4 py-3">
+      <span className="text-[13px] leading-snug text-muted tabular-nums">{contextLabel(meter)}</span>
+      <div className="h-1 overflow-hidden rounded-full bg-border" aria-hidden>
+        <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(2, fill)}%` }} />
+      </div>
     </div>
   )
 }
@@ -135,6 +163,7 @@ export function ChatSettingsSheet({
   efforts,
   globalMemoryEnabled,
   totals,
+  context,
   conversationId,
 }: ChatSettingsSheetProps) {
   const effortValue = prefs.reasoningEffort && efforts.includes(prefs.reasoningEffort) ? prefs.reasoningEffort : 'default'
@@ -152,6 +181,9 @@ export function ChatSettingsSheet({
               options={efforts.map((value) => ({ value, label: EFFORT_LABELS[value] }))}
               onChange={(v) => onChange({ reasoningEffort: v })}
             />
+            {effortValue === 'default' && (
+              <span className="px-1 text-[13px] leading-snug text-muted">Thinks briefly on quick questions and more on hard ones.</span>
+            )}
           </section>
         )}
 
@@ -169,9 +201,14 @@ export function ChatSettingsSheet({
         <section className="flex flex-col gap-1.5">
           <span className="px-1 text-sm font-medium text-muted">This chat</span>
           <div className="grid grid-cols-2 gap-2">
-            <Stat label="Tokens" value={formatTokens(totals.tokens) || '0'} />
+            <Stat
+              label="Tokens"
+              value={formatTokens(totals.tokens) || '0'}
+              hint={totals.cachedTokens > 0 ? `${formatTokens(totals.cachedTokens)} read from cache` : undefined}
+            />
             <Stat label="Cost" value={totals.hasCost ? formatCost(totals.costUsd) : '—'} />
           </div>
+          {context && <ContextRow meter={context} />}
           {conversationId && <ShareActions conversationId={conversationId} onDone={onClose} />}
         </section>
       </div>

@@ -1,15 +1,18 @@
 // CONTRACT — owned by the Providers agent. Keep these exported signatures exactly.
 import type { ModelInfo, ProviderId } from '../types'
-import { ProviderError, toProviderError } from './errors'
+import { trackChat } from './activity'
+import { ProviderError, isRetryable, toProviderError } from './errors'
 import { finalizeModel, listDraftModels } from './listing'
 import { generateOpenAIImage, streamOpenAI, validateOpenAIKey } from './openai'
 import { generateOpenRouterImage, openRouterCredits, streamOpenRouter, validateOpenRouterKey } from './openrouter'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
 import { lastUserText } from './util'
+import { warmConnection } from './warm'
 import { generateXaiImage, streamXai, validateXaiKey } from './xai'
 
 export { ProviderError } from './errors'
-export type { ProviderErrorCode } from './errors'
+export type { ProviderErrorCode, ProviderErrorExtra } from './errors'
+export type { CacheUsage } from '../cost'
 export type { ChatRequest, ChatRequestMessage, ChatResult, KeyValidation, StreamCallbacks } from './types'
 
 /** Cheap authenticated call proving the key works. Never throws. */
@@ -63,15 +66,17 @@ export async function streamChat(req: ChatRequest, cb: StreamCallbacks): Promise
   const { provider } = req.model
   try {
     if (req.signal?.aborted) throw new ProviderError(provider, 'aborted', 'Stopped')
-    if (req.model.kind === 'image') return await generateImage(req, cb)
-    switch (provider) {
-      case 'openrouter':
-        return await streamOpenRouter(req, cb)
-      case 'openai':
-        return await streamOpenAI(req, cb)
-      case 'xai':
-        return await streamXai(req, cb)
-    }
+    return await trackChat(() => {
+      if (req.model.kind === 'image') return generateImage(req, cb)
+      switch (provider) {
+        case 'openrouter':
+          return streamOpenRouter(req, cb)
+        case 'openai':
+          return streamOpenAI(req, cb)
+        case 'xai':
+          return streamXai(req, cb)
+      }
+    })
   } catch (err) {
     throw toProviderError(provider, err, req.signal)
   }
@@ -92,17 +97,21 @@ export async function completeText(req: ChatRequest): Promise<string> {
 }
 
 /**
- * CONTRACT STUB (Provider-engine agent implements): opens / refreshes a warm connection to the provider's API
- * origin so the next request skips DNS + TCP + TLS. Cheap, fire-and-forget, throttled internally. Never throws.
+ * Opens / refreshes a warm connection to the provider's API origin so the next request skips DNS + TCP + TLS.
+ * Cheap, fire-and-forget, throttled internally (≤ once per 45 s per origin, real requests count). Never throws,
+ * never sends a key.
  */
-export function warmUp(_provider: ProviderId): void {}
+export function warmUp(provider: ProviderId): void {
+  warmConnection(provider)
+}
 
 /**
- * CONTRACT STUB (Provider-engine agent implements): true when retrying the same request may succeed
- * (rate limit, 5xx / overloaded, network drop, idle stall) — never for auth, credits, bad request, content filter or abort.
+ * True when retrying the same request may succeed (rate limit, 408/425/5xx/529 / overloaded, network drop,
+ * idle stall) — never for auth, credits, bad request, context length, content filter, 404 model or abort.
+ * `ProviderError.retryAfterMs` carries the provider's requested delay when it gave one.
  */
-export function isRetryableError(_error: unknown): boolean {
-  return false
+export function isRetryableError(error: unknown): boolean {
+  return isRetryable(error)
 }
 
 /** Remaining OpenRouter credit in USD, or undefined if unknown. Never throws. */

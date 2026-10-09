@@ -1,9 +1,10 @@
-import { withCost } from '@/lib/cost'
-import type { ModelInfo, ModelPricing, Usage } from '@/lib/types'
+import { withCost, type CachePricing } from '@/lib/cost'
+import type { ModelInfo, RoutingPreference, Usage } from '@/lib/types'
 import { streamChatCompletions, toCompatMessages } from './chatCompletions'
 import { base64ToBlob } from './encoding'
 import { ProviderError } from './errors'
 import { jsonHeaders, requestJson } from './http'
+import { addCacheBreakpoints, needsCacheBreakpoints, promptCacheKey } from './promptCache'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
 import { isObj, num, reasoningEffortFor, roundNum, toModalities, type Json } from './util'
 
@@ -47,9 +48,13 @@ export function normalizeOpenRouterModel(raw: OpenRouterRawModel): ModelInfo | u
   const inputPerMTok = perMTok(p.prompt)
   const imageOut = perMTok(p.image_output)
   const outputPerMTok = kind === 'image' ? (imageOut || perMTok(p.completion)) : perMTok(p.completion)
-  const pricing: ModelPricing = {}
+  const cacheRead = perMTok(p.input_cache_read)
+  const cacheWrite = perMTok(p.input_cache_write)
+  const pricing: CachePricing = {}
   if (inputPerMTok !== undefined) pricing.inputPerMTok = inputPerMTok
   if (outputPerMTok !== undefined) pricing.outputPerMTok = outputPerMTok
+  if (cacheRead !== undefined && inputPerMTok !== undefined) pricing.cacheReadPerMTok = cacheRead
+  if (cacheWrite !== undefined && inputPerMTok !== undefined) pricing.cacheWritePerMTok = cacheWrite
   const params = raw.supported_parameters ?? []
   const free =
     id.endsWith(':free') ||
@@ -100,13 +105,18 @@ export async function listOpenRouterModels(apiKey: string): Promise<ModelInfo[]>
   return normalizeOpenRouterModels(res.data)
 }
 
+/** `provider.sort` per routing preference; 'balanced' keeps OpenRouter's default price-weighted load balancing. */
+const ROUTING_SORT: Record<RoutingPreference, 'latency' | 'price' | undefined> = {
+  fastest: 'latency',
+  balanced: undefined,
+  cheapest: 'price',
+}
+
 export async function buildOpenRouterChatBody(req: ChatRequest): Promise<Json> {
   const { model } = req
-  const body: Json = {
-    model: model.id,
-    messages: await toCompatMessages(req.messages, model),
-    stream: true,
-  }
+  let messages = await toCompatMessages(req.messages, model)
+  if (req.promptCache && needsCacheBreakpoints(model.id)) messages = addCacheBreakpoints(messages)
+  const body: Json = { model: model.id, messages, stream: true }
   if (model.outputModalities.includes('image')) {
     body.modalities = model.outputModalities.includes('text') ? ['image', 'text'] : ['image']
   }
@@ -116,6 +126,13 @@ export async function buildOpenRouterChatBody(req: ChatRequest): Promise<Json> {
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
   body.max_tokens = req.maxOutputTokens ?? 16384
   if (req.webSearch && model.supportsWebSearch) body.plugins = [{ id: 'web' }]
+  const sort = ROUTING_SORT[req.routing ?? 'fastest']
+  if (sort) body.provider = { sort }
+  if (req.cacheKey) {
+    // Sticky routing: later turns go to the provider that already holds this chat's prompt cache.
+    body.session_id = req.cacheKey.slice(0, 256)
+    if (model.id.startsWith('openai/')) body.prompt_cache_key = promptCacheKey(req.cacheKey)
+  }
   return body
 }
 
@@ -128,6 +145,7 @@ export async function streamOpenRouter(req: ChatRequest, cb: StreamCallbacks): P
       body: await buildOpenRouterChatBody(req),
       model: req.model,
       signal: req.signal,
+      idleTimeoutMs: req.idleTimeoutMs,
     },
     cb,
   )

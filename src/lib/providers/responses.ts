@@ -1,11 +1,11 @@
-import { withCost } from '@/lib/cost'
-import type { ModelInfo, ProviderId, Usage } from '@/lib/types'
+import { withCost, type CacheUsage } from '@/lib/cost'
+import type { ModelInfo, ProviderId } from '@/lib/types'
 import { CitationList } from './citations'
 import type { ContentPart } from './content'
 import { ProviderError, parseErrorBody, providerError, type ErrorInfo } from './errors'
-import { readError, send, streamEvents } from './http'
+import { IdleWatch, readError, send, streamEvents } from './http'
 import type { ChatResult, StreamCallbacks } from './types'
-import { isObj, num, parseJson, str, type Json } from './util'
+import { addCacheCounts, isObj, num, parseJson, str, type Json } from './util'
 
 export type ResponsesContent =
   | { type: 'input_text'; text: string }
@@ -20,14 +20,14 @@ export function toResponsesPart(part: ContentPart): ResponsesContent {
 }
 
 export interface ParsedResponsesUsage {
-  usage: Usage
+  usage: CacheUsage
   costUsd?: number
 }
 
 /** Responses API usage. Handles xAI `cost_in_usd_ticks` (1e10 per USD) and reasoning reported outside output_tokens. */
 export function parseResponsesUsage(raw: unknown): ParsedResponsesUsage | undefined {
   if (!isObj(raw)) return undefined
-  const usage: Usage = {}
+  const usage: CacheUsage = {}
   const input = num(raw.input_tokens)
   let output = num(raw.output_tokens)
   const total = num(raw.total_tokens)
@@ -39,6 +39,7 @@ export function parseResponsesUsage(raw: unknown): ParsedResponsesUsage | undefi
   if (input !== undefined) usage.inputTokens = input
   if (output !== undefined) usage.outputTokens = output
   if (reasoning) usage.reasoningTokens = reasoning
+  addCacheCounts(usage, raw.input_tokens_details)
   const ticks = num(raw.cost_in_usd_ticks)
   const nano = num(raw.cost_in_nano_usd)
   const costUsd = ticks !== undefined ? ticks / 1e10 : nano !== undefined ? nano / 1e9 : undefined
@@ -59,6 +60,8 @@ export interface ResponsesStreamOptions {
   body: Json
   model: ModelInfo
   signal?: AbortSignal
+  /** see ChatRequest.idleTimeoutMs */
+  idleTimeoutMs?: number
   /** USD per billed web search call, used only when the provider doesn't report the request's cost */
   searchCallUsd?: number
   /** Return an error to throw instead of the default ProviderError (e.g. a retry marker). */
@@ -71,13 +74,17 @@ export async function streamResponsesApi(
   cb: StreamCallbacks,
   emitted: { any: boolean } = { any: false },
 ): Promise<ChatResult> {
+  const watch = new IdleWatch(opts.provider, opts.signal, opts.idleTimeoutMs)
+  try {
+    return await runResponses(opts, cb, emitted, watch)
+  } finally {
+    watch.stop()
+  }
+}
+
+async function runResponses(opts: ResponsesStreamOptions, cb: StreamCallbacks, emitted: { any: boolean }, watch: IdleWatch): Promise<ChatResult> {
   const { provider, signal } = opts
-  const res = await send(provider, opts.url, {
-    method: 'POST',
-    headers: opts.headers,
-    body: JSON.stringify(opts.body),
-    signal,
-  })
+  const res = await send(provider, opts.url, { method: 'POST', headers: opts.headers, body: JSON.stringify(opts.body), signal }, watch)
   if (!res.ok) {
     const { error, info } = await readError(provider, res)
     throw opts.mapError?.(info, res.status, emitted.any) ?? error
@@ -104,7 +111,7 @@ export async function streamResponsesApi(
     return changed
   }
 
-  for await (const event of streamEvents(provider, res, signal)) {
+  for await (const event of streamEvents(provider, res, signal, watch)) {
     if (event.data === '[DONE]') break
     const data = parseJson(event.data)
     if (!isObj(data)) continue

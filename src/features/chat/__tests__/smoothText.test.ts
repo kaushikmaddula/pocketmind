@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
-import { cutText, FLUSH_S, revealStep, useSmoothText } from '../hooks/useSmoothText'
+import { cutText, FIRST_PAINT_CHARS, FLUSH_S, MAX_LAG_MS, revealStep, useSmoothText } from '../hooks/useSmoothText'
 
 describe('revealStep', () => {
   it('reveals faster the further it lags behind, and never past the text', () => {
@@ -8,7 +8,7 @@ describe('revealStep', () => {
     const near = revealStep(1990, 2000, 0.016, true) - 1990
     expect(far).toBeGreaterThan(100)
     expect(near).toBeGreaterThan(0)
-    expect(near).toBeLessThan(1)
+    expect(near).toBeLessThan(2)
     expect(revealStep(5, 10, 10, true)).toBe(10)
     expect(revealStep(10, 10, 0.016, true)).toBe(10)
   })
@@ -51,21 +51,43 @@ describe('useSmoothText', () => {
     expect(result.current).toEqual({ text: reply, revealing: false })
   })
 
-  it('reveals a burst gradually while streaming, then flushes the rest quickly', () => {
+  it('paints the first characters at once, reveals the rest of a burst gradually, then flushes quickly', () => {
     const { result, rerender } = renderHook(({ text, streaming }) => useSmoothText(text, streaming), {
       initialProps: { text: '', streaming: true },
     })
     rerender({ text: reply, streaming: true })
-    expect(result.current.text).toBe('')
+    // same render as the arrival: no warm-up buffer
+    expect(result.current.text).toBe(reply.slice(0, FIRST_PAINT_CHARS))
     act(() => vi.advanceTimersByTime(50))
     const partial = result.current.text.length
-    expect(partial).toBeGreaterThan(0)
+    expect(partial).toBeGreaterThan(FIRST_PAINT_CHARS)
     expect(partial).toBeLessThan(reply.length)
     expect(result.current.revealing).toBe(true)
 
     rerender({ text: reply, streaming: false })
     act(() => vi.advanceTimersByTime(FLUSH_S * 1000 + 50))
     expect(result.current).toEqual({ text: reply, revealing: false })
+  })
+
+  it('shows a short first chunk whole, in the render it arrives', () => {
+    const { result, rerender } = renderHook(({ text, streaming }) => useSmoothText(text, streaming), {
+      initialProps: { text: '', streaming: true },
+    })
+    rerender({ text: 'Sure', streaming: true })
+    expect(result.current.text).toBe('Sure')
+  })
+
+  it('never trails the arrived text by more than MAX_LAG_MS, however big the burst', () => {
+    const burst = 'word '.repeat(2000)
+    const { result, rerender } = renderHook(({ text, streaming }) => useSmoothText(text, streaming), {
+      initialProps: { text: '', streaming: true },
+    })
+    rerender({ text: 'Hi', streaming: true })
+    rerender({ text: burst, streaming: true })
+    act(() => vi.advanceTimersByTime(MAX_LAG_MS / 2))
+    expect(result.current.text.length).toBeLessThan(burst.length)
+    act(() => vi.advanceTimersByTime(MAX_LAG_MS / 2 + 40))
+    expect(result.current.text).toBe(burst)
   })
 
   it('does not re-reveal text that was already there when a stream resumes', () => {

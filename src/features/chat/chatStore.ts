@@ -11,6 +11,8 @@ export interface LiveReply {
   citations: Citation[]
   /** final values written; kept briefly so the row doesn't flash stale Dexie content */
   finished: boolean
+  /** the request failed before any output and is being retried */
+  retrying?: boolean
 }
 
 interface ChatStoreState {

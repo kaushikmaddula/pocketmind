@@ -106,6 +106,7 @@ describe('buildOpenRouterChatBody', () => {
       stream: true,
       temperature: 0.7,
       max_tokens: 500,
+      provider: { sort: 'latency' },
       messages: [
         { role: 'system', content: 'Be brief.' },
         {

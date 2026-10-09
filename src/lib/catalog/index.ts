@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { db } from '../db'
 import { getSettings, useSettings } from '../settings'
 import type { ApiKeys, ModelInfo } from '../types'
+import { scheduleIdleRefresh } from './autoRefresh'
 import { configuredProviderIds, fingerprintKeys } from './fingerprint'
 import { getCatalogStatus, isCatalogStale, sortModels, startRefresh, subscribeCatalogStatus } from './refresh'
 
@@ -24,7 +25,11 @@ export interface ModelsState {
 const AUTO_RETRY_MS = 60_000
 let lastAuto: { fingerprint: string; at: number } | undefined
 
-/** Live model catalog from IndexedDB; triggers a background refresh when stale (>6h) or keys changed. */
+/**
+ * Live model catalog from IndexedDB; triggers a background refresh when stale (>6h) or keys changed.
+ * With models already cached the refresh waits for idle time (and for any streaming reply) so it never
+ * competes with the first message; an empty catalog is fetched right away.
+ */
 export function useModels(): ModelsState {
   const settings = useSettings()
   const rows = useLiveQuery(() => db.models.toArray(), [])
@@ -35,16 +40,18 @@ export function useModels(): ModelsState {
   const fingerprint = keys ? fingerprintKeys(keys) : undefined
   const metaState = meta === undefined ? 'loading' : meta === null ? 'none' : `${meta.fetchedAt}:${meta.keysFingerprint}`
   const providers = keys ? configuredProviderIds(keys).join(',') : ''
+  const cached = rows === undefined ? undefined : rows.length > 0
 
   useEffect(() => {
-    if (!keys || fingerprint === undefined || meta === undefined) return
+    if (!keys || fingerprint === undefined || meta === undefined || cached === undefined) return
     if (!isCatalogStale(meta, fingerprint)) return
     const now = Date.now()
     if (lastAuto?.fingerprint === fingerprint && now - lastAuto.at < AUTO_RETRY_MS) return
     lastAuto = { fingerprint, at: now }
-    startRefresh(keys).catch(() => undefined)
+    if (cached) scheduleIdleRefresh()
+    else startRefresh(keys).catch(() => undefined)
     // keys/meta are represented by fingerprint/metaState
-  }, [fingerprint, metaState])
+  }, [fingerprint, metaState, cached])
 
   const models = useMemo(() => {
     const active = new Set(providers.split(','))

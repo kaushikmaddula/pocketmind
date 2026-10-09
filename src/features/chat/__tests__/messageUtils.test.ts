@@ -11,7 +11,8 @@ describe('messageUtils', () => {
       { usage: { inputTokens: 10 } },
       {},
     ])
-    expect(totals).toEqual({ tokens: 160, costUsd: 0.001, hasCost: true })
+    expect(totals).toEqual({ tokens: 160, cachedTokens: 0, costUsd: 0.001, hasCost: true })
+    expect(chatTotals([{ usage: { inputTokens: 900, cachedInputTokens: 800, outputTokens: 10 } }]).cachedTokens).toBe(800)
     expect(chatTotals([{}]).hasCost).toBe(false)
   })
 

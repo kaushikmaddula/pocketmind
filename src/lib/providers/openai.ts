@@ -6,6 +6,7 @@ import { base64ToBlob } from './encoding'
 import { ProviderError, type ErrorInfo } from './errors'
 import { fnv1a } from './hash'
 import { authHeaders, jsonHeaders, requestJson } from './http'
+import { promptCacheKey } from './promptCache'
 import { streamResponsesApi, toResponsesPart, type ResponsesContent } from './responses'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
 import { isObj, num, reasoningEffortFor, type Json } from './util'
@@ -153,6 +154,8 @@ export async function buildOpenAIResponsesBody(req: ChatRequest, opts: { summary
   }
   if (req.maxOutputTokens) body.max_output_tokens = Math.max(16, req.maxOutputTokens)
   if (req.webSearch && model.supportsWebSearch) body.tools = [{ type: 'web_search' }]
+  // Routes a chat's turns to the machine holding its prefix cache (GPT-5.6+ also needs it for reliable matching).
+  if (req.cacheKey) body.prompt_cache_key = promptCacheKey(req.cacheKey)
   return body
 }
 
@@ -189,6 +192,7 @@ async function streamResponses(
       body: await buildOpenAIResponsesBody(req, { summary }),
       model: req.model,
       signal: req.signal,
+      idleTimeoutMs: req.idleTimeoutMs,
       searchCallUsd: OPENAI_WEB_SEARCH_CALL_USD,
       mapError: (info, status, any) => (summary && !any && isSummaryRejection(status, info) ? new SummaryRejected(info) : undefined),
     },

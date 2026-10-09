@@ -1,3 +1,4 @@
+import { computeCost } from '@/lib/cost'
 import { PROVIDER_IDS, PROVIDERS, type ModelInfo, type ProviderId, type ReasoningEffort, type Settings, type Usage } from '@/lib/types'
 
 const EFFORT_LEVELS: Exclude<ReasoningEffort, 'default'>[] = ['low', 'medium', 'high']
@@ -59,9 +60,7 @@ export function withCost(
   if (!p) return usage
   if (model.kind === 'image' && p.perImage !== undefined && imageCount > 0) return { ...usage, costUsd: p.perImage * imageCount }
   if (!usage || p.inputPerMTok === undefined || p.outputPerMTok === undefined) return usage
-  if (usage.inputTokens === undefined && usage.outputTokens === undefined) return usage
-  return {
-    ...usage,
-    costUsd: ((usage.inputTokens ?? 0) * p.inputPerMTok + (usage.outputTokens ?? 0) * p.outputPerMTok) / 1_000_000,
-  }
+  // cache-aware: cached reads / cache writes are billed at their own rates when the catalog has them
+  const costUsd = computeCost(model, usage)
+  return costUsd === undefined ? usage : { ...usage, costUsd }
 }

@@ -23,7 +23,10 @@ export interface ChatRequest {
   promptCache?: boolean
   /** stable per-conversation key for providers with automatic prefix caching (e.g. OpenAI prompt_cache_key) */
   cacheKey?: string
-  /** abort with a retryable ProviderError('network') if the stream sends no bytes for this long */
+  /**
+   * abort with a retryable ProviderError('network', stalled: true) if the stream sends no bytes for this long,
+   * counted from sending the request (keepalive comments count). Streaming chat only, not image generation.
+   */
   idleTimeoutMs?: number
   signal?: AbortSignal
 }
