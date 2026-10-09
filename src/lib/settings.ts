@@ -26,9 +26,10 @@ export async function setApiKey(provider: ProviderId, key: string | undefined): 
   await updateSettings({ keys })
 }
 
-/** Pushes a model to the front of the recents list (max 8). */
+/** Pushes a model to the front of the recents list (max 8). Skips the write when already first. */
 export async function touchRecentModel(modelKey: string): Promise<void> {
   const { recentModelKeys } = await getSettings()
+  if (recentModelKeys[0] === modelKey) return
   await updateSettings({
     recentModelKeys: [modelKey, ...recentModelKeys.filter((k) => k !== modelKey)].slice(0, 8),
   })
