@@ -1,5 +1,5 @@
-import { withCost, type CachePricing } from '@/lib/cost'
-import type { ModelInfo, RoutingPreference, Usage } from '@/lib/types'
+import { withCost } from '@/lib/cost'
+import type { ModelInfo, ModelPricing, RoutingPreference, Usage } from '@/lib/types'
 import { streamChatCompletions, toCompatMessages } from './chatCompletions'
 import { base64ToBlob } from './encoding'
 import { ProviderError } from './errors'
@@ -50,7 +50,7 @@ export function normalizeOpenRouterModel(raw: OpenRouterRawModel): ModelInfo | u
   const outputPerMTok = kind === 'image' ? (imageOut || perMTok(p.completion)) : perMTok(p.completion)
   const cacheRead = perMTok(p.input_cache_read)
   const cacheWrite = perMTok(p.input_cache_write)
-  const pricing: CachePricing = {}
+  const pricing: ModelPricing = {}
   if (inputPerMTok !== undefined) pricing.inputPerMTok = inputPerMTok
   if (outputPerMTok !== undefined) pricing.outputPerMTok = outputPerMTok
   if (cacheRead !== undefined && inputPerMTok !== undefined) pricing.cacheReadPerMTok = cacheRead
@@ -120,11 +120,11 @@ export async function buildOpenRouterChatBody(req: ChatRequest): Promise<Json> {
   if (model.outputModalities.includes('image')) {
     body.modalities = model.outputModalities.includes('text') ? ['image', 'text'] : ['image']
   }
-  const userEffort = reasoningEffortFor(req)
-  const effort = userEffort ?? (model.supportsReasoning ? 'medium' : undefined)
+  // Unset effort / output cap = the model's own defaults (e.g. Claude then answers without extended thinking).
+  const effort = reasoningEffortFor(req)
   if (effort) body.reasoning = { effort }
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
-  body.max_tokens = req.maxOutputTokens ?? 16384
+  if (req.maxOutputTokens) body.max_tokens = req.maxOutputTokens
   if (req.webSearch && model.supportsWebSearch) body.plugins = [{ id: 'web' }]
   const sort = ROUTING_SORT[req.routing ?? 'fastest']
   if (sort) body.provider = { sort }

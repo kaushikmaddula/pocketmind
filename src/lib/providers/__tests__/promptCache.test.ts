@@ -141,6 +141,32 @@ describe('Anthropic cache_control breakpoints', () => {
   })
 })
 
+describe('OpenAI Responses prefix', () => {
+  it('keeps instructions identical when the volatile system message changes', async () => {
+    const m = model({ provider: 'openai', id: 'gpt-5-mini' })
+    const turn = (volatile: string) =>
+      buildOpenAIResponsesBody({
+        model: m,
+        apiKey: 'k',
+        messages: [
+          { role: 'system', content: 'Stable instructions.' },
+          { role: 'system', content: volatile },
+          { role: 'user', content: 'Hi' },
+          { role: 'system', content: '  ' },
+          { role: 'assistant', content: 'Hello' },
+          { role: 'system', content: 'Late note' },
+          { role: 'user', content: 'Again' },
+        ],
+      })
+    const a = await turn('Time: 10:00. Memories: tea.')
+    const b = await turn('Time: 10:05. Memories: tea, Pune.')
+    expect(a.instructions).toBe('Stable instructions.')
+    expect(b.instructions).toBe(a.instructions)
+    expect((a.input as { role: string }[]).map((i) => i.role)).toEqual(['developer', 'user', 'assistant', 'developer', 'user'])
+    expect((b.input as unknown[])[0]).toEqual({ role: 'developer', content: [{ type: 'input_text', text: 'Time: 10:05. Memories: tea, Pune.' }] })
+  })
+})
+
 describe('prompt_cache_key', () => {
   it('is sent on OpenAI Responses when a cache key is given', async () => {
     const m = model({ provider: 'openai', id: 'gpt-5-mini' })

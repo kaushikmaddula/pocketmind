@@ -144,6 +144,16 @@ describe('chatController', () => {
     expect(stream.mock.calls[2]![0].reasoningEffort).toBe('high')
   })
 
+  it('asks opt-in hybrid models for no thinking on simple prompts', async () => {
+    const claude: ModelInfo = { ...thinker, key: 'openrouter:anthropic/claude-sonnet-4.5', id: 'anthropic/claude-sonnet-4.5' }
+    replyWith(['Hi!'])
+    const id = await send('Hi', undefined, claude)
+    expect(stream.mock.calls[0]![0]).toMatchObject({ reasoningEffort: 'default', idleTimeoutMs: 45_000 })
+    replyWith(['Plan'])
+    await send('Plan a 3 day trip to Kyoto with a budget', id, claude)
+    expect(stream.mock.calls[1]![0]).toMatchObject({ reasoningEffort: 'medium', idleTimeoutMs: 90_000 })
+  })
+
   it('sends prior turns as history and skips memory when incognito', async () => {
     replyWith(['First'])
     const turn = await sendMessage({ model, text: 'One', newChat: { memoryEnabled: false } })

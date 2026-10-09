@@ -1,5 +1,5 @@
-import { withCost, type CacheUsage } from '@/lib/cost'
-import type { ModelInfo, ProviderId } from '@/lib/types'
+import { withCost } from '@/lib/cost'
+import type { ModelInfo, ProviderId, Usage } from '@/lib/types'
 import { CitationList } from './citations'
 import type { ContentPart } from './content'
 import { ProviderError, parseErrorBody, providerError, type ErrorInfo } from './errors'
@@ -20,14 +20,14 @@ export function toResponsesPart(part: ContentPart): ResponsesContent {
 }
 
 export interface ParsedResponsesUsage {
-  usage: CacheUsage
+  usage: Usage
   costUsd?: number
 }
 
 /** Responses API usage. Handles xAI `cost_in_usd_ticks` (1e10 per USD) and reasoning reported outside output_tokens. */
 export function parseResponsesUsage(raw: unknown): ParsedResponsesUsage | undefined {
   if (!isObj(raw)) return undefined
-  const usage: CacheUsage = {}
+  const usage: Usage = {}
   const input = num(raw.input_tokens)
   let output = num(raw.output_tokens)
   const total = num(raw.total_tokens)

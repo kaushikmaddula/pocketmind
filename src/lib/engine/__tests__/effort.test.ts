@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ModelInfo } from '@/lib/types'
-import { idleTimeoutFor, isComplexPrompt, isReasoningOnly, resolveEffort } from '../effort'
+import { idleTimeoutFor, isComplexPrompt, isReasoningOnly, resolveEffort, thinksOnlyWhenAsked } from '../effort'
 
-type EffortModel = Pick<ModelInfo, 'provider' | 'supportsReasoning' | 'reasoningEfforts'>
-const reasoning: EffortModel = { provider: 'openrouter', supportsReasoning: true }
-const plain: EffortModel = { provider: 'openrouter', supportsReasoning: false }
+type EffortModel = Pick<ModelInfo, 'id' | 'provider' | 'supportsReasoning' | 'reasoningEfforts'>
+const reasoning: EffortModel = { id: 'openai/o4-mini', provider: 'openrouter', supportsReasoning: true }
+const plain: EffortModel = { id: 'openai/gpt-4o', provider: 'openrouter', supportsReasoning: false }
+const claude: EffortModel = { id: 'anthropic/claude-sonnet-4.5', provider: 'openrouter', supportsReasoning: true }
 const ask = (text: string) => ({ text })
 
 describe('isComplexPrompt', () => {
@@ -58,8 +59,8 @@ describe('resolveEffort', () => {
 
   it('sends nothing for non-reasoning models, or xAI models with unknown levels', () => {
     expect(resolveEffort(plain, 'high', ask('Hi'))).toBeUndefined()
-    expect(resolveEffort({ provider: 'xai', supportsReasoning: true }, 'default', ask('Hi'))).toBeUndefined()
-    expect(resolveEffort({ provider: 'xai', supportsReasoning: true, reasoningEfforts: ['low', 'high'] }, 'default', ask('Hi'))).toBe('low')
+    expect(resolveEffort({ id: 'grok-4-fast-reasoning', provider: 'xai', supportsReasoning: true }, 'default', ask('Hi'))).toBeUndefined()
+    expect(resolveEffort({ id: 'grok-3-mini', provider: 'xai', supportsReasoning: true, reasoningEfforts: ['low', 'high'] }, 'default', ask('Hi'))).toBe('low')
   })
 })
 
@@ -86,5 +87,58 @@ describe('idle timeout', () => {
     expect(r('grok-4-fast-non-reasoning')).toBe(false)
     expect(r('anthropic/claude-sonnet-4.5')).toBe(false)
     expect(isReasoningOnly({ id: 'openai/o3', supportsReasoning: false })).toBe(false)
+  })
+})
+
+describe('opt-in thinking (hybrid models)', () => {
+  it('sends no reasoning request for simple prompts, medium for complex ones', () => {
+    expect(resolveEffort(claude, undefined, ask('Hi there'))).toBe('default')
+    expect(resolveEffort(claude, 'default', ask('What is the capital of France?'))).toBe('default')
+    expect(resolveEffort(claude, 'default', ask('Compare Postgres and SQLite for a phone app'))).toBe('medium')
+    expect(resolveEffort(claude, 'default', { text: 'Summarize', attachments: [{ kind: 'file', mimeType: 'application/pdf' }] })).toBe('medium')
+  })
+
+  it('still honours an explicit choice', () => {
+    expect(resolveEffort(claude, 'low', ask('Hi'))).toBe('low')
+    expect(resolveEffort(claude, 'high', ask('Hi'))).toBe('high')
+  })
+
+  it('keeps low for always-thinking and default-on models', () => {
+    expect(resolveEffort(reasoning, 'default', ask('Hi'))).toBe('low')
+    for (const id of ['openai/gpt-5-mini', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-opus-5', 'google/gemini-2.5-flash', 'deepseek/deepseek-v4-flash', 'openai/gpt-5.1-codex']) {
+      expect(resolveEffort({ id, provider: 'openrouter', supportsReasoning: true }, 'default', ask('Hi')), id).toBe('low')
+    }
+  })
+
+  it('recognizes the verified opt-in families, on any provider', () => {
+    const optIn = (id: string) => thinksOnlyWhenAsked({ id, supportsReasoning: true })
+    for (const id of [
+      'anthropic/claude-sonnet-4.5',
+      'anthropic/claude-sonnet-4',
+      'anthropic/claude-opus-4.8',
+      'anthropic/claude-haiku-4.5',
+      'anthropic/claude-3.7-sonnet',
+      'claude-3-7-sonnet-20250219',
+      'deepseek/deepseek-chat-v3.1',
+      'deepseek/deepseek-v3.2',
+      'google/gemma-4-31b-it:free',
+      'openai/gpt-5.4-mini',
+      'gpt-5.1',
+      'x-ai/grok-4.20',
+      'mistralai/mistral-small-2603',
+      'upstage/solar-pro-3',
+    ]) {
+      expect(optIn(id), id).toBe(true)
+    }
+    for (const id of ['anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-5.5', 'anthropic/claude-3.5-sonnet', 'openai/gpt-5', 'openai/gpt-5.1-codex', 'x-ai/grok-4.20-multi-agent', 'deepseek/deepseek-r1']) {
+      expect(optIn(id), id).toBe(false)
+    }
+    expect(thinksOnlyWhenAsked({ id: 'anthropic/claude-sonnet-4.5', supportsReasoning: false })).toBe(false)
+  })
+
+  it('gets the normal idle timeout when it will not think', () => {
+    const model = { id: 'openai/gpt-5.4-mini', kind: 'chat' as const, outputModalities: ['text' as const], supportsReasoning: true }
+    expect(isReasoningOnly(model)).toBe(false)
+    expect(idleTimeoutFor(model, 'default')).toBe(45_000)
   })
 })

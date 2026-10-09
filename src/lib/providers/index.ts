@@ -12,7 +12,6 @@ import { generateXaiImage, streamXai, validateXaiKey } from './xai'
 
 export { ProviderError } from './errors'
 export type { ProviderErrorCode, ProviderErrorExtra } from './errors'
-export type { CacheUsage } from '../cost'
 export type { ChatRequest, ChatRequestMessage, ChatResult, KeyValidation, StreamCallbacks } from './types'
 
 /** Cheap authenticated call proving the key works. Never throws. */

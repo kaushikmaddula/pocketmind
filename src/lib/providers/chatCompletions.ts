@@ -1,5 +1,5 @@
-import { withCost, type CacheUsage } from '@/lib/cost'
-import type { ModelInfo, ProviderId } from '@/lib/types'
+import { withCost } from '@/lib/cost'
+import type { ModelInfo, ProviderId, Usage } from '@/lib/types'
 import { CitationList } from './citations'
 import { onlyText, userContentParts, type ContentPart } from './content'
 import { dataUrlToBlob } from './encoding'
@@ -41,7 +41,7 @@ export async function toCompatMessages(messages: ChatRequestMessage[], model: Mo
 }
 
 export interface ParsedUsage {
-  usage: CacheUsage
+  usage: Usage
   costUsd?: number
 }
 
@@ -58,7 +58,7 @@ export function parseCompatUsage(raw: unknown): ParsedUsage | undefined {
   if (output !== undefined && reasoning && prompt !== undefined && total !== undefined && total >= prompt + output + reasoning) {
     output += reasoning
   }
-  const usage: CacheUsage = {}
+  const usage: Usage = {}
   if (prompt !== undefined) usage.inputTokens = prompt
   if (output !== undefined) usage.outputTokens = output
   if (reasoning) usage.reasoningTokens = reasoning

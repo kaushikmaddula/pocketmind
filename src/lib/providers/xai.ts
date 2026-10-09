@@ -1,5 +1,5 @@
-import { withCost, type CachePricing } from '@/lib/cost'
-import type { ModelInfo, ReasoningEffort, Usage } from '@/lib/types'
+import { withCost } from '@/lib/cost'
+import type { ModelInfo, ModelPricing, ReasoningEffort, Usage } from '@/lib/types'
 import { onlyText, userContentParts } from './content'
 import { completeDraft, prettifyModelId, type DraftModel } from './drafts'
 import { base64ToBlob } from './encoding'
@@ -35,8 +35,8 @@ export function xaiImagePrice(raw: Json): number | undefined {
   return roundNum(v >= 100_000 ? v / 1e10 : v / 100)
 }
 
-function chatPricing(raw: Json): CachePricing | undefined {
-  const pricing: CachePricing = {}
+function chatPricing(raw: Json): ModelPricing | undefined {
+  const pricing: ModelPricing = {}
   const input = xaiPerMTok(raw.prompt_text_token_price)
   const output = xaiPerMTok(raw.completion_text_token_price)
   // 0 means "not listed" here, not free cache reads.

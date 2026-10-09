@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { computeCost, sumUsage, withCost, type CachePricing } from '@/lib/cost'
+import { computeCost, sumUsage, withCost } from '@/lib/cost'
+import type { ModelPricing } from '@/lib/types'
 import { parseCompatUsage } from '../chatCompletions'
 import { streamChat } from '../index'
 import { normalizeOpenRouterModel } from '../openrouter'
@@ -125,7 +126,7 @@ describe('cache pricing', () => {
   })
 
   it('computes OpenAI cost with cached-input pricing (OpenAI reports no cost)', async () => {
-    const pricing: CachePricing = { inputPerMTok: 0.25, outputPerMTok: 2, cacheReadPerMTok: 0.025 }
+    const pricing: ModelPricing = { inputPerMTok: 0.25, outputPerMTok: 2, cacheReadPerMTok: 0.025 }
     const m = model({ provider: 'openai', id: 'gpt-5-mini', pricing })
     mockFetch(() =>
       sseResponse(

@@ -15,24 +15,84 @@ function omitted(att: Attachment): ContentPart {
   return { type: 'text', text: `[Attachment "${att.name}" omitted: this model can't read this file type]` }
 }
 
+/**
+ * Encoded attachments by id, so re-sending a chat's history doesn't re-read and re-base64 every image/PDF each
+ * turn (Dexie hands back new Blob objects per read, so the id is the stable key). LRU, capped by count and size.
+ */
+const MAX_CACHED = 24
+const MAX_CACHED_CHARS = 16_000_000
+const encoded = new Map<string, { value: Promise<string>; size: number }>()
+let encodedChars = 0
+
+function evictEncoded(): void {
+  for (const [key, entry] of encoded) {
+    if (encoded.size <= MAX_CACHED && encodedChars <= MAX_CACHED_CHARS) return
+    encoded.delete(key)
+    encodedChars -= entry.size
+  }
+}
+
+function cachedEncoding(key: string, encode: () => Promise<string>): Promise<string> {
+  const hit = encoded.get(key)
+  if (hit) {
+    encoded.delete(key)
+    encoded.set(key, hit)
+    return hit.value
+  }
+  const entry = { value: encode(), size: 0 }
+  encoded.set(key, entry)
+  entry.value.then(
+    (s) => {
+      if (encoded.get(key) !== entry) return
+      if (s.length > MAX_CACHED_CHARS) {
+        encoded.delete(key)
+        return
+      }
+      entry.size = s.length
+      encodedChars += s.length
+      evictEncoded()
+    },
+    () => {
+      if (encoded.get(key) === entry) encoded.delete(key)
+    },
+  )
+  evictEncoded()
+  return entry.value
+}
+
+export function clearEncodingCache(): void {
+  encoded.clear()
+  encodedChars = 0
+}
+
+function dataUrlOf(att: Attachment, mimeType: string): Promise<string> {
+  return cachedEncoding(`url:${att.id}:${att.size}:${mimeType}`, () => blobToDataUrl(att.blob, mimeType))
+}
+
+function inlineText(att: Attachment): Promise<string> {
+  return cachedEncoding(`text:${att.id}:${att.size}`, async () => {
+    let text = await blobToText(att.blob)
+    if (text.length > MAX_INLINE_CHARS) text = `${text.slice(0, MAX_INLINE_CHARS)}\n[truncated]`
+    return `File: ${att.name}\n\`\`\`\n${text}\n\`\`\``
+  })
+}
+
 async function attachmentPart(att: Attachment, model: ModelInfo): Promise<ContentPart> {
   const accepts = model.inputModalities
   const mimeType = att.mimeType || att.blob.type || 'application/octet-stream'
   if (att.kind === 'image' || mimeType.startsWith('image/')) {
     if (!accepts.includes('image')) return omitted(att)
-    return { type: 'image', name: att.name, mimeType, dataUrl: await blobToDataUrl(att.blob, mimeType) }
+    return { type: 'image', name: att.name, mimeType, dataUrl: await dataUrlOf(att, mimeType) }
   }
   if (mimeType === 'application/pdf') {
     if (!accepts.includes('file')) return omitted(att)
-    return { type: 'file', name: att.name, mimeType, dataUrl: await blobToDataUrl(att.blob, mimeType) }
+    return { type: 'file', name: att.name, mimeType, dataUrl: await dataUrlOf(att, mimeType) }
   }
   if (att.kind !== 'audio' && (TEXT_MIME.test(mimeType) || TEXT_EXT.test(att.name))) {
-    let text = await blobToText(att.blob)
-    if (text.length > MAX_INLINE_CHARS) text = `${text.slice(0, MAX_INLINE_CHARS)}\n[truncated]`
-    return { type: 'text', text: `File: ${att.name}\n\`\`\`\n${text}\n\`\`\`` }
+    return { type: 'text', text: await inlineText(att) }
   }
   if (att.kind === 'file' && accepts.includes('file')) {
-    return { type: 'file', name: att.name, mimeType, dataUrl: await blobToDataUrl(att.blob, mimeType) }
+    return { type: 'file', name: att.name, mimeType, dataUrl: await dataUrlOf(att, mimeType) }
   }
   return omitted(att)
 }

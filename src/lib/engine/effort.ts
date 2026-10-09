@@ -37,19 +37,44 @@ export interface PromptShape {
 }
 
 /**
- * Effort to send. An explicit choice is honoured when the model accepts it; "Auto" ('default' / unset) picks
- * low for simple prompts and medium otherwise, never high. undefined = send none (provider default).
+ * Hybrid models that don't think unless a reasoning setting is sent (opt-in thinking), so sending none is the
+ * fastest answer. Checked against OpenRouter's /models `reasoning` metadata (default_enabled: false, or a
+ * default effort of 'none', and not mandatory) on 2026-10-09. Claude 3.7 / 4.x only: Claude 5+ think by default.
+ */
+const OPT_IN_THINKING = [
+  /(^|\/)claude-(3[.-]7|4\b|(sonnet|opus|haiku)-4)/,
+  /(^|\/)deepseek-(chat-v3\.1|v3\.1|v3\.2)/,
+  /(^|\/)gemma-4/,
+  /(^|\/)gpt-5\.[14](-mini|-nano)?(:|$)/,
+  /(^|\/)grok-4\.20(:|$)/,
+  /(^|\/)mistral-small-2603/,
+  /(^|\/)solar-(mini4|pro-3|pro4)/,
+]
+
+/** True for hybrid models whose thinking is off unless requested. */
+export function thinksOnlyWhenAsked(model: Pick<ModelInfo, 'id' | 'supportsReasoning'>): boolean {
+  if (!model.supportsReasoning) return false
+  const id = model.id.toLowerCase()
+  return OPT_IN_THINKING.some((re) => re.test(id))
+}
+
+/**
+ * Effort to send. An explicit choice is honoured when the model accepts it. "Auto" ('default' / unset) picks
+ * 'medium' for complex prompts; for simple ones 'default' (no reasoning request at all) on opt-in hybrid models,
+ * else 'low'. Never 'high'. undefined = send none (provider default).
  */
 export function resolveEffort(
-  model: Pick<ModelInfo, 'provider' | 'supportsReasoning' | 'reasoningEfforts'>,
+  model: Pick<ModelInfo, 'id' | 'provider' | 'supportsReasoning' | 'reasoningEfforts'>,
   chosen: ReasoningEffort | undefined,
   prompt: PromptShape,
-): EffortLevel | undefined {
+): ReasoningEffort | undefined {
   if (!model.supportsReasoning) return undefined
   if (chosen && chosen !== 'default') return !model.reasoningEfforts || model.reasoningEfforts.includes(chosen) ? chosen : undefined
+  const complex = isComplexPrompt(prompt.text, prompt.attachments)
+  if (!complex && thinksOnlyWhenAsked(model)) return 'default'
   // Some Grok reasoning models reject any effort and the provider then re-sends without it: a wasted round trip.
   if (model.provider === 'xai' && !model.reasoningEfforts) return undefined
-  return fitLevel(isComplexPrompt(prompt.text, prompt.attachments) ? 'medium' : 'low', model.reasoningEfforts)
+  return fitLevel(complex ? 'medium' : 'low', model.reasoningEfforts)
 }
 
 const NOT_REASONING_ONLY = /non-reasoning|-chat\b|instruct/
@@ -57,11 +82,10 @@ const REASONING_ONLY = /(^|[/:])o[1-9](\b|-)|gpt-5|deepseek-r1|(^|[-/])r1(\b|-)|
 
 /** Models that always think before answering (no way to turn it off), so the first byte can take a while. */
 export function isReasoningOnly(model: Pick<ModelInfo, 'id' | 'supportsReasoning'>): boolean {
-  if (!model.supportsReasoning) return false
+  if (!model.supportsReasoning || thinksOnlyWhenAsked(model)) return false
   const id = model.id.toLowerCase()
   return !NOT_REASONING_ONLY.test(id) && REASONING_ONLY.test(id)
 }
-
 /** How long a stream may stay silent before it counts as stalled. */
 export function idleTimeoutFor(
   model: Pick<ModelInfo, 'id' | 'kind' | 'outputModalities' | 'supportsReasoning'>,

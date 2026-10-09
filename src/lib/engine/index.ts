@@ -11,7 +11,7 @@ export {
   type ContextMeter,
 } from './context'
 export { applySummary, buildCompactionPrompt, cleanSummary, compactionInFlight, startCompaction, waitForCompaction } from './compaction'
-export { idleTimeoutFor, isComplexPrompt, isReasoningOnly, resolveEffort, type EffortLevel } from './effort'
+export { idleTimeoutFor, isComplexPrompt, isReasoningOnly, resolveEffort, thinksOnlyWhenAsked, type EffortLevel } from './effort'
 export {
   ATTACHMENT_TURNS,
   CONTINUE_PROMPT,

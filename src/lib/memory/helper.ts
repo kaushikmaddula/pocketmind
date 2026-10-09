@@ -1,5 +1,6 @@
 import { getModel, pickHelperModel } from '@/lib/catalog'
 import { db } from '@/lib/db'
+import { thinksOnlyWhenAsked } from '@/lib/engine/effort'
 import { completeText, ProviderError, type ChatRequest } from '@/lib/providers'
 import { getSettings } from '@/lib/settings'
 import type { ModelInfo, Settings } from '@/lib/types'
@@ -58,7 +59,8 @@ export function runHelper(helper: Helper, system: string, user: string, maxOutpu
     maxOutputTokens: model.supportsReasoning ? maxOutputTokens + REASONING_HEADROOM_TOKENS : maxOutputTokens,
     signal: timeoutSignal(HELPER_TIMEOUT_MS),
   }
-  if (model.supportsReasoning) req.reasoningEffort = 'low'
+  // opt-in thinkers (e.g. Claude 4.x) answer these tiny tasks fastest with no reasoning request at all
+  if (model.supportsReasoning && !thinksOnlyWhenAsked(model)) req.reasoningEffort = 'low'
   return completeText(req)
 }
 

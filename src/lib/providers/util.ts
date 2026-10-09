@@ -1,5 +1,4 @@
-import type { CacheUsage } from '@/lib/cost'
-import type { Modality, ReasoningEffort } from '@/lib/types'
+import type { Modality, ReasoningEffort, Usage } from '@/lib/types'
 import type { ChatRequest, ChatRequestMessage } from './types'
 
 export type Json = Record<string, unknown>
@@ -55,7 +54,7 @@ export function lastUserText(messages: ChatRequestMessage[]): string {
 }
 
 /** `cached_tokens` / `cache_write_tokens` from `prompt_tokens_details` (chat) or `input_tokens_details` (Responses). */
-export function addCacheCounts(usage: CacheUsage, details: unknown): void {
+export function addCacheCounts(usage: Usage, details: unknown): void {
   if (!isObj(details)) return
   const cached = num(details.cached_tokens)
   const written = num(details.cache_write_tokens)

@@ -1,25 +1,14 @@
 import type { ModelInfo, ModelPricing, Usage } from './types'
 
-/** List pricing plus prompt-cache rates (USD per 1M tokens) when the provider publishes them. */
-export interface CachePricing extends ModelPricing {
-  /** input tokens read from the prompt cache */
-  cacheReadPerMTok?: number
-  /** input tokens written to the prompt cache (Anthropic, GPT-5.6+) */
-  cacheWritePerMTok?: number
-}
-
-/** Usage plus prompt-cache counts; both are part of (not added to) `inputTokens`. */
-export interface CacheUsage extends Usage {
-  cachedInputTokens?: number
-  cacheWriteTokens?: number
-}
-
 function round(n: number): number {
   return Math.round(n * 1e10) / 1e10
 }
 
-/** Input cost in USD × 1e6: cached reads and cache writes use their own rates when known, else the input rate. */
-function inputCostMicros(pricing: CachePricing, usage: CacheUsage, input: number): number {
+/**
+ * Input cost in USD × 1e6. Cached reads and cache writes (both part of `inputTokens`) use their own
+ * rates when known, else the input rate.
+ */
+function inputCostMicros(pricing: ModelPricing, usage: Usage, input: number): number {
   const base = pricing.inputPerMTok ?? 0
   const cached = Math.min(usage.cachedInputTokens ?? 0, input)
   const written = Math.min(usage.cacheWriteTokens ?? 0, input - cached)
@@ -32,11 +21,11 @@ function inputCostMicros(pricing: CachePricing, usage: CacheUsage, input: number
  */
 export function computeCost(
   model: Pick<ModelInfo, 'pricing' | 'free'>,
-  usage: CacheUsage,
+  usage: Usage,
   imageCount = 0,
 ): number | undefined {
   if (model.free) return 0
-  const pricing: CachePricing | undefined = model.pricing
+  const pricing = model.pricing
   if (!pricing) return undefined
   if (imageCount > 0 && pricing.perImage !== undefined) return round(pricing.perImage * imageCount)
   const input = usage.inputTokens
@@ -53,11 +42,11 @@ export function computeCost(
  */
 export function withCost(
   model: Pick<ModelInfo, 'pricing' | 'free'>,
-  usage: CacheUsage,
+  usage: Usage,
   providerCostUsd?: number,
   imageCount = 0,
   feesUsd = 0,
-): CacheUsage {
+): Usage {
   const computed = computeCost(model, usage, imageCount)
   const costUsd = providerCostUsd ?? (computed === undefined ? undefined : round(computed + feesUsd))
   return costUsd === undefined ? usage : { ...usage, costUsd }
@@ -66,8 +55,8 @@ export function withCost(
 const SUMMED = ['inputTokens', 'outputTokens', 'reasoningTokens', 'cachedInputTokens', 'cacheWriteTokens', 'costUsd'] as const
 
 /** Sums token counts and costs (e.g. for a whole chat). A field is undefined only if no entry had it. */
-export function sumUsage(usages: (CacheUsage | undefined)[]): CacheUsage {
-  const total: CacheUsage = {}
+export function sumUsage(usages: (Usage | undefined)[]): Usage {
+  const total: Usage = {}
   for (const u of usages) {
     if (!u) continue
     for (const k of SUMMED) {

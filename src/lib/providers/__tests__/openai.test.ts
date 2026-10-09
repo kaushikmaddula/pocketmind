@@ -109,7 +109,7 @@ describe('buildOpenAIResponsesBody', () => {
     blob: new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }),
   }
 
-  it('maps system → instructions, user parts and assistant history', async () => {
+  it('maps the first system message → instructions, later ones → developer items, user parts and assistant history', async () => {
     const m = model({ provider: 'openai', id: 'gpt-4.1', inputModalities: ['text', 'image', 'file'] })
     const body = await buildOpenAIResponsesBody({
       model: m,
@@ -128,10 +128,11 @@ describe('buildOpenAIResponsesBody', () => {
       model: 'gpt-4.1',
       stream: true,
       store: false,
-      instructions: 'You are terse.\n\nMemory: likes tea.',
+      instructions: 'You are terse.',
       temperature: 0.3,
       max_output_tokens: 16,
       input: [
+        { role: 'developer', content: [{ type: 'input_text', text: 'Memory: likes tea.' }] },
         {
           role: 'user',
           content: [

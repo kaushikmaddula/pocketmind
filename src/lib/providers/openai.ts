@@ -120,20 +120,26 @@ export function finalizeOpenAIDraft(d: DraftModel): ModelInfo {
 }
 
 interface ResponsesInputItem {
-  role: 'user' | 'assistant'
+  role: 'developer' | 'user' | 'assistant'
   content: ResponsesContent[]
 }
 
+/**
+ * The first system message becomes `instructions` (the stable, cacheable prefix); later system messages
+ * (memories, time, summary) stay in place as `developer` items so changing them doesn't rewrite that prefix.
+ */
 export async function buildOpenAIResponsesBody(req: ChatRequest, opts: { summary?: boolean } = {}): Promise<Json> {
   const { model } = req
-  const instructions = req.messages
-    .filter((m) => m.role === 'system')
-    .map((m) => m.content.trim())
-    .filter(Boolean)
-    .join('\n\n')
+  let instructions: string | undefined
   const input: ResponsesInputItem[] = []
   for (const m of req.messages) {
-    if (m.role === 'system') continue
+    if (m.role === 'system') {
+      const text = m.content.trim()
+      if (!text) continue
+      if (instructions === undefined) instructions = text
+      else input.push({ role: 'developer', content: [{ type: 'input_text', text }] })
+      continue
+    }
     if (m.role === 'assistant') {
       if (m.content.trim()) input.push({ role: 'assistant', content: [{ type: 'output_text', text: m.content }] })
       continue
