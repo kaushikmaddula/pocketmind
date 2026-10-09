@@ -6,6 +6,7 @@ import type { Theme } from '@/lib/types'
 import { ChatScreen } from '@/features/chat/ChatScreen'
 import { chatScreenKey } from '@/features/chat/chatStore'
 import { PwaPrompts } from '@/features/pwa/PwaPrompts'
+import { LayoutInspector } from '@/features/debug/LayoutInspector'
 import { LockGate } from '@/features/lock/LockGate'
 import { ensureBuiltInAssistants } from '@/lib/assistants'
 
@@ -62,6 +63,7 @@ export function App() {
       </Suspense>
       <Toaster />
       <PwaPrompts />
+      <LayoutInspector />
     </LockGate>
   )
 }

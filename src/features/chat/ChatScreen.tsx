@@ -84,7 +84,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const model = modelKey ? modelMap.get(modelKey) : undefined
   const provider = model?.provider ?? providerOfKey(modelKey)
   const hasKey = !!(provider && settings?.keys[provider])
-  const modelName = modelKey ? shortModelName(model, modelKey) : modelsLoading ? 'Loadingâ¦' : 'Choose a model'
+  const modelName = modelKey ? shortModelName(model, modelKey) : modelsLoading ? 'Loading…' : 'Choose a model'
 
   let issue: SetupIssue | null = null
   if (settings && !loadingChat) {
@@ -106,7 +106,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const assistantId = pending ? pendingAssistantId : conversation?.assistantId
   const assistantRow = useLiveQuery(() => (assistantId ? getAssistant(assistantId) : undefined), [assistantId])
   const assistant = assistantRow && assistantRow.id === assistantId ? assistantRow : undefined
-  const subtitle = [assistant && `${assistant.emoji} ${assistant.name}`, provider && providerName(provider)].filter(Boolean).join(' Â· ')
+  const subtitle = [assistant && `${assistant.emoji} ${assistant.name}`, provider && providerName(provider)].filter(Boolean).join(' · ')
 
   const list = messages ?? NO_MESSAGES
   const kindsKey = useMemo(() => {

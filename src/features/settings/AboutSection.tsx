@@ -3,7 +3,7 @@ import { HardDrive, Info, ShieldCheck, Smartphone } from 'lucide-react'
 import { ListGroup, ListRow, Sheet, toast } from '@/components/ui'
 import { InstallHint } from '@/features/pwa/InstallHint'
 import { isStandalone, useInstallPrompt } from '@/features/pwa/install'
-import { version } from '../../../package.json'
+import { APP_VERSION as version } from '@/lib/version'
 
 function formatBytes(n: number): string {
   if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`

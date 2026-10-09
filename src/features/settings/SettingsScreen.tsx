@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import { useLocation } from 'wouter'
 import { ChevronLeft } from 'lucide-react'
-import { IconButton, Screen, ScreenBody, TopBar } from '@/components/ui'
+import { IconButton, Screen, ScreenBody, TopBar, toast } from '@/components/ui'
+import { toggleInspector } from '@/features/debug/LayoutInspector'
 import { APP_VERSION } from '@/lib/version'
 import { useSettings } from '@/lib/settings'
 import { LockSettingsSection } from '@/features/lock/LockSettingsSection'
@@ -11,6 +13,24 @@ import { KeysSection } from './KeysSection'
 import { MemorySection } from './MemorySection'
 import { ModelsSection } from './ModelsSection'
 import { MoreSection } from './MoreSection'
+
+/** Tapping the version 5 times toggles the hidden layout inspector. */
+function VersionFooter() {
+  const taps = useRef<number[]>([])
+  const onTap = () => {
+    const now = Date.now()
+    taps.current = [...taps.current.filter((t) => now - t < 2500), now]
+    if (taps.current.length >= 5) {
+      taps.current = []
+      toast(toggleInspector() ? 'Layout inspector on' : 'Layout inspector off')
+    }
+  }
+  return (
+    <button type="button" onClick={onTap} className="mx-auto block min-h-11 px-4 pt-2 pb-6 text-center text-[13px] text-muted">
+      PocketMind v{APP_VERSION}
+    </button>
+  )
+}
 
 export function SettingsScreen() {
   const [, navigate] = useLocation()
@@ -33,7 +53,7 @@ export function SettingsScreen() {
             <MoreSection />
             <DataSection />
             <AboutSection />
-            <p className="pt-2 pb-6 text-center text-[13px] text-muted">PocketMind v{APP_VERSION}</p>
+            <VersionFooter />
           </div>
         )}
       </ScreenBody>
