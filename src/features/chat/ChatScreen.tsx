@@ -84,7 +84,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const model = modelKey ? modelMap.get(modelKey) : undefined
   const provider = model?.provider ?? providerOfKey(modelKey)
   const hasKey = !!(provider && settings?.keys[provider])
-  const modelName = modelKey ? shortModelName(model, modelKey) : modelsLoading ? 'Loading…' : 'Choose a model'
+  const modelName = modelKey ? shortModelName(model, modelKey) : modelsLoading ? 'Loadingâ¦' : 'Choose a model'
 
   let issue: SetupIssue | null = null
   if (settings && !loadingChat) {
@@ -106,7 +106,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const assistantId = pending ? pendingAssistantId : conversation?.assistantId
   const assistantRow = useLiveQuery(() => (assistantId ? getAssistant(assistantId) : undefined), [assistantId])
   const assistant = assistantRow && assistantRow.id === assistantId ? assistantRow : undefined
-  const subtitle = [assistant && `${assistant.emoji} ${assistant.name}`, provider && providerName(provider)].filter(Boolean).join(' · ')
+  const subtitle = [assistant && `${assistant.emoji} ${assistant.name}`, provider && providerName(provider)].filter(Boolean).join(' Â· ')
 
   const list = messages ?? NO_MESSAGES
   const kindsKey = useMemo(() => {
@@ -171,10 +171,21 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
     }
   }, [conversationId, scroller])
 
+  /** Guards the new-chat double-send race: useIsStreaming() is blind until the chat exists (conversationId is undefined). */
+  const newChatSending = useRef(false)
+  // The chat exists from here on; the controller's per-conversation reserve() takes over the guard.
+  useEffect(() => {
+    if (conversationId) newChatSending.current = false
+  }, [conversationId])
+
   const handleSend = useCallback(
     (text: string, attachments: Attachment[]) => {
       const { model, canChat, prefs, pendingAssistantId } = latest.current
       if (!model || !canChat) return
+      if (!conversationId) {
+        if (newChatSending.current) return
+        newChatSending.current = true
+      }
       const refocus = !!composerRef.current?.hasFocus()
       scroller.expectTurn()
       sendMessage({
@@ -191,10 +202,16 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
           navigate(`/c/${id}`, { replace: true })
           if (refocus) requestAnimationFrame(() => composerRef.current?.focus())
         },
-      }).catch(() => {
-        toast("Couldn't send your message", { kind: 'error' })
-        composerRef.current?.setText(text)
       })
+        .then((turn) => {
+          // null = a reply was already running; free the guard.
+          if (!turn) newChatSending.current = false
+        })
+        .catch(() => {
+          newChatSending.current = false
+          toast("Couldn't send your message", { kind: 'error' })
+          composerRef.current?.setText(text)
+        })
     },
     [conversationId, navigate, scroller],
   )
