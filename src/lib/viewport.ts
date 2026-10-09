@@ -2,10 +2,16 @@ import { useSyncExternalStore } from 'react'
 
 /*
  * iOS doesn't resize the layout viewport when the keyboard opens — it pans the visual viewport instead,
- * which slides position:fixed shells out of view and leaves blank space below them. We mirror the visual
- * viewport into CSS variables (--vvh height, --vvt offset) so every shell can pin itself to exactly the
- * visible area, and flag the keyboard on <html data-keyboard> so bottom safe-area padding collapses.
+ * which slides position:fixed shells out of view and leaves blank space below them. While an editable
+ * is focused we mirror the visual viewport into CSS variables (--vvh height, --vvt offset) so every
+ * shell can pin itself to exactly the visible area, and flag the keyboard on <html data-keyboard>
+ * so bottom safe-area padding collapses.
  * Android (interactive-widget=resizes-content) resizes for real; the same variables simply track it.
+ *
+ * The closed state never trusts visualViewport: a stale/short vv.height reading (common on iOS after
+ * keyboard dismissal or at cold launch, where the final resize event never fires) used to stick and
+ * leave a permanent blank band below the shell. So --vvh/--vvt are only set while an editable is
+ * focused and are removed on close — the closed shell is anchored to the layout viewport edges in CSS.
  */
 
 let keyboardOpen = false
@@ -18,6 +24,15 @@ function setKeyboard(open: boolean) {
 }
 
 let installed = false
+
+/** Largest viewport height seen in the current orientation: the stable "keyboard closed" reference. */
+let fullHeight = 0
+
+const isEditable = (el: Element | null): boolean =>
+  !!el &&
+  (el instanceof HTMLTextAreaElement ||
+    (el instanceof HTMLInputElement && !['button', 'checkbox', 'radio', 'submit'].includes(el.type)) ||
+    (el as HTMLElement).isContentEditable)
 
 export function installViewportSync(): void {
   if (installed || typeof window === 'undefined') return
@@ -32,10 +47,18 @@ export function installViewportSync(): void {
     // pinch-zoom also shrinks the visual viewport; keep the last layout instead of chasing the zoom
     if (vv.scale > 1.01) return
     const height = Math.round(vv.height)
-    const offset = Math.max(0, Math.round(vv.offsetTop))
-    const open = root.clientHeight - height > 120
-    root.style.setProperty('--vvh', `${height}px`)
-    root.style.setProperty('--vvt', `${offset}px`)
+    fullHeight = Math.max(fullHeight, window.innerHeight, height)
+    // the keyboard can only be open while an editable is focused; this also forces a clean
+    // closed state right after send() blurs the composer, whatever stale height iOS reports
+    const open = isEditable(document.activeElement) && fullHeight - height > 120
+    if (open) {
+      root.style.setProperty('--vvh', `${height}px`)
+      root.style.setProperty('--vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`)
+    } else {
+      // never let a stale reading persist into the closed state (see note above)
+      root.style.removeProperty('--vvh')
+      root.style.removeProperty('--vvt')
+    }
     root.dataset.keyboard = open ? 'open' : 'closed'
     setKeyboard(open)
   }
@@ -52,12 +75,18 @@ export function installViewportSync(): void {
   vv.addEventListener('resize', schedule)
   vv.addEventListener('scroll', schedule)
   window.addEventListener('resize', schedule)
-  window.addEventListener('orientationchange', settle)
+  window.addEventListener('orientationchange', () => {
+    fullHeight = 0
+    settle()
+  })
   document.addEventListener('focusin', settle)
-  document.addEventListener('focusout', settle)
-  // the document itself never scrolls; undo any pan iOS applies to the layout viewport
-  window.addEventListener('scroll', () => {
-    if (window.scrollY !== 0) window.scrollTo(0, 0)
+  document.addEventListener('focusout', () => {
+    settle()
+    // iOS often leaves the document itself scrolled after the keyboard closes; undo it once it
+    // settles, not on every scroll event (which fights iOS mid-animation and feeds stale readings)
+    setTimeout(() => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0)
+    }, 50)
   })
   update()
 }
