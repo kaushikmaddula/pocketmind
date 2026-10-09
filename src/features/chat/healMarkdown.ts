@@ -187,14 +187,22 @@ export function healPartialMarkdown(text: string): string {
 
   let fence: { closer: string; line: number } | null = null
   let math = -1
+  /** line that closed the last fence / $$ block: it is a delimiter, not text to heal */
+  let blockEnd = -1
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     if (fence) {
-      if (isClosingFence(line, fence.closer.trim())) fence = null
+      if (isClosingFence(line, fence.closer.trim())) {
+        fence = null
+        blockEnd = i
+      }
       continue
     }
     if (math >= 0) {
-      if (line.trim() === '$$') math = -1
+      if (line.trim() === '$$') {
+        math = -1
+        blockEnd = i
+      }
       continue
     }
     const open = FENCE_OPEN.exec(line)
@@ -215,7 +223,7 @@ export function healPartialMarkdown(text: string): string {
   let last = lines.length - 1
   while (last >= 0 && !lines[last]!.trim()) last--
   // a finished paragraph (blank line after it) stays as it is
-  if (last < 0 || last < lines.length - 2) return lines.join('\n')
+  if (last < 0 || last < lines.length - 2 || last === blockEnd) return lines.join('\n')
   if (last === lines.length - 1 && last > 0 && SETEXT_UNDERLINE.test(lines[last]!) && lines[last - 1]!.trim()) {
     lines.pop()
     return lines.join('\n')

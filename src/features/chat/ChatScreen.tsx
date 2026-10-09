@@ -272,7 +272,9 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
       />
 
       <div className="relative min-h-0 flex-1">
-        <main ref={scrollRef} className="relative h-full overflow-y-auto overscroll-contain">
+        {/* stable gutter: the scroll controller's spacer changes can't toggle a classic scrollbar, which would
+            resize the observed scroller/content inside its ResizeObserver callback (and re-wrap text) */}
+        <main ref={scrollRef} className="relative h-full overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
           <div className="flex min-h-full flex-col">
             {/* the scroll controller measures this (the real content) and sizes the spacer after it */}
             <div ref={contentRef} className={showEmpty ? 'flex flex-1 flex-col' : undefined}>

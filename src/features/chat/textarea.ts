@@ -1,6 +1,12 @@
 /** Grows a textarea with its content up to maxPx, then scrolls. */
 export function autoGrow(el: HTMLTextAreaElement | null, maxPx: number): void {
   if (!el) return
+  if (!el.value) {
+    // back to the intrinsic one-row height (Chrome can keep a stale tall measurement after clearing)
+    el.style.height = ''
+    el.style.overflowY = 'hidden'
+    return
+  }
   el.style.height = '0px'
   const next = Math.min(el.scrollHeight, maxPx)
   el.style.height = `${next}px`
