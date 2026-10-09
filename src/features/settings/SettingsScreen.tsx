@@ -1,6 +1,7 @@
 import { useLocation } from 'wouter'
 import { ChevronLeft } from 'lucide-react'
 import { IconButton, Screen, ScreenBody, TopBar } from '@/components/ui'
+import { APP_VERSION } from '@/lib/version'
 import { useSettings } from '@/lib/settings'
 import { LockSettingsSection } from '@/features/lock/LockSettingsSection'
 import { AboutSection } from './AboutSection'
@@ -32,7 +33,7 @@ export function SettingsScreen() {
             <MoreSection />
             <DataSection />
             <AboutSection />
-            <div className="h-6" />
+            <p className="pt-2 pb-6 text-center text-[13px] text-muted">PocketMind v{APP_VERSION}</p>
           </div>
         )}
       </ScreenBody>
