@@ -277,7 +277,29 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   )
 
   return (
-    <Screen>
+    <Screen
+      dock={
+        <>
+          {showEmpty && !setupCard && !keyboardOpen && <SuggestionRow imageModel={model?.kind === 'image'} onPick={pickSuggestion} />}
+
+          <Composer
+            ref={composerRef}
+            draftKey={conversationId ?? 'new'}
+            model={model}
+            modelName={modelName}
+            historyKinds={historyKinds}
+            streaming={streaming}
+            online={online}
+            disabled={!!issue && issue.kind !== 'loading'}
+            keyboardOpen={keyboardOpen}
+            webSearch={!!prefs.webSearch}
+            onWebSearchChange={setWebSearch}
+            onSend={handleSend}
+            onStop={handleStop}
+          />
+        </>
+      }
+    >
       <ChatTopBar
         modelName={loadingChat ? '' : modelName}
         subtitle={subtitle || undefined}
@@ -317,28 +339,11 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
               )}
             </div>
             <div ref={spacerRef} className="shrink-0" aria-hidden />
+            <div className="dock-spacer" aria-hidden />
           </div>
         </main>
         <ScrollToBottomButton visible={showScrollButton && !showEmpty} onClick={scroller.scrollToBottom} />
       </div>
-
-      {showEmpty && !setupCard && !keyboardOpen && <SuggestionRow imageModel={model?.kind === 'image'} onPick={pickSuggestion} />}
-
-      <Composer
-        ref={composerRef}
-        draftKey={conversationId ?? 'new'}
-        model={model}
-        modelName={modelName}
-        historyKinds={historyKinds}
-        streaming={streaming}
-        online={online}
-        disabled={!!issue && issue.kind !== 'loading'}
-        keyboardOpen={keyboardOpen}
-        webSearch={!!prefs.webSearch}
-        onWebSearchChange={setWebSearch}
-        onSend={handleSend}
-        onStop={handleStop}
-      />
 
       <HistoryDrawer open={historyOpen} onClose={closeHistory} activeId={conversationId} />
       <ModelPickerSheet open={pickerOpen} onClose={closePicker} selectedKey={modelKey} onSelect={selectModel} />

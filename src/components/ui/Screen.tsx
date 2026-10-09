@@ -1,14 +1,48 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/cn'
 
 /**
  * Page shell pinned to the visible viewport (stays above the iOS keyboard, never leaves blank space).
- * Children are usually <TopBar/> + <ScreenBody/> (+ a bottom bar).
+ * Children are usually <TopBar/> + <ScreenBody/>.
+ * `dock` is pinned to the bottom of the shell (e.g. the chat composer); its live height is exposed
+ * as `--dock-h` on the shell so scroll content can reserve space via `.dock-spacer`.
  */
-export function Screen({ children, className }: { children: ReactNode; className?: string }) {
+export function Screen({ children, className, dock }: { children: ReactNode; className?: string; dock?: ReactNode }) {
+  const shellRef = useRef<HTMLDivElement>(null)
+  const dockRef = useRef<HTMLDivElement>(null)
+  const hasDock = dock != null && dock !== false
+
+  useLayoutEffect(() => {
+    const shell = shellRef.current
+    const el = dockRef.current
+    if (!shell) return
+    if (!hasDock || !el) {
+      shell.style.setProperty('--dock-h', '0px')
+      return
+    }
+    const write = () => {
+      shell.style.setProperty('--dock-h', `${Math.ceil(el.getBoundingClientRect().height)}px`)
+    }
+    write()
+    const ro = new ResizeObserver(write)
+    ro.observe(el)
+    return () => {
+      ro.disconnect()
+      shell.style.removeProperty('--dock-h')
+    }
+  }, [hasDock])
+
   return (
     <div className="viewport-fixed bg-bg">
-      <div className={cn('mx-auto flex h-full w-full max-w-3xl flex-col pl-safe pr-safe', className)}>{children}</div>
+      <div ref={shellRef} className={cn('relative mx-auto flex h-full w-full max-w-3xl flex-col pl-safe pr-safe', className)}>
+        {children}
+        {hasDock && (
+          <div ref={dockRef} className="viewport-dock bg-bg">
+            {dock}
+          </div>
+        )}
+      </div>
     </div>
   )
 }
