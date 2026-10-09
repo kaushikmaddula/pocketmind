@@ -172,7 +172,6 @@ export interface Settings {
   autoMemory: boolean
   onboarded: boolean
   lock?: LockSettings
-  voice: VoiceSettings
 }
 
 export interface LockSettings {
@@ -185,12 +184,6 @@ export interface LockSettings {
   autoLockMinutes: number
 }
 
-export interface VoiceSettings {
-  /** OpenAI TTS voice id or a speechSynthesis voice URI */
-  ttsVoice?: string
-  /** send the message automatically after dictation */
-  autoSend?: boolean
-}
 
 /** Title given to a conversation on creation; onTurnComplete replaces it with a generated title. */
 export const NEW_CHAT_TITLE = 'New chat'
@@ -203,5 +196,4 @@ export const DEFAULT_SETTINGS: Settings = {
   memoryEnabled: true,
   autoMemory: true,
   onboarded: false,
-  voice: {},
 }

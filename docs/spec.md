@@ -59,7 +59,7 @@ so the browser calls providers directly.
 - Security: no `dangerouslySetInnerHTML` with model output; strict CSP meta; keys never logged.
 
 ## v2 (not now)
-Web search (provider-native), compare mode (2–4 models side by side), voice in/out, saved assistants/personas,
+Web search (provider-native), compare mode (2–4 models side by side), saved assistants/personas,
 PIN app lock encrypting keys, resume interrupted streams.
 
 ## v3 (not now)
