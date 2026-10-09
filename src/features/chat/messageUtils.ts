@@ -1,5 +1,5 @@
 import { formatCost, formatTokens } from '@/lib/format'
-import type { Message, Usage } from '@/lib/types'
+import type { Citation, Message, Usage } from '@/lib/types'
 
 export function totalTokens(usage: Usage | undefined): number | undefined {
   if (!usage || (usage.inputTokens === undefined && usage.outputTokens === undefined)) return undefined
@@ -28,11 +28,34 @@ export function chatTotals(messages: Pick<Message, 'usage'>[]): ChatTotals {
 }
 
 /** "GPT-4o · $0.0012 · 1.2k tokens" */
-export function metaLine(modelLabel: string, usage: Usage | undefined, stopped = false): string {
+export function metaLine(modelLabel: string, usage: Usage | undefined, stopped = false, interrupted = false): string {
   const tokens = totalTokens(usage)
-  return [modelLabel, formatCost(usage?.costUsd), tokens ? `${formatTokens(tokens)} tokens` : '', stopped ? 'Stopped' : '']
-    .filter(Boolean)
-    .join(' · ')
+  const state = stopped ? (interrupted ? 'Interrupted' : 'Stopped') : ''
+  return [modelLabel, formatCost(usage?.costUsd), tokens ? `${formatTokens(tokens)} tokens` : '', state].filter(Boolean).join(' · ')
+}
+
+/** Adds two usage records field by field (a continued reply is billed as two requests). */
+export function mergeUsage(a: Usage | undefined, b: Usage | undefined): Usage | undefined {
+  if (!a) return b
+  if (!b) return a
+  const out: Usage = {}
+  for (const key of ['inputTokens', 'outputTokens', 'reasoningTokens', 'costUsd'] as const) {
+    if (a[key] !== undefined || b[key] !== undefined) out[key] = (a[key] ?? 0) + (b[key] ?? 0)
+  }
+  return out
+}
+
+/** `base` first, then new sources not already listed (by URL). */
+export function mergeCitations(base: Citation[], next: Citation[]): Citation[] {
+  if (base.length === 0) return next
+  const seen = new Set(base.map((c) => c.url))
+  return [...base, ...next.filter((c) => !seen.has(c.url))]
+}
+
+function sameCitations(a: Citation[] | undefined, b: Citation[] | undefined): boolean {
+  if (a === b) return true
+  if ((a?.length ?? 0) !== (b?.length ?? 0)) return false
+  return (a ?? []).every((x, i) => x.url === b?.[i]?.url && x.title === b?.[i]?.title)
 }
 
 function sameIds(a: { id: string }[] | undefined, b: { id: string }[] | undefined): boolean {
@@ -63,6 +86,8 @@ export function sameMessage(a: Message, b: Message): boolean {
       a.error === b.error &&
       a.errorCode === b.errorCode &&
       a.memoryUpdated === b.memoryUpdated &&
+      a.interrupted === b.interrupted &&
+      sameCitations(a.citations, b.citations) &&
       sameIds(a.images, b.images) &&
       sameIds(a.attachments, b.attachments) &&
       sameUsage(a.usage, b.usage))

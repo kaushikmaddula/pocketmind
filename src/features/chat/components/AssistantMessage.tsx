@@ -1,7 +1,9 @@
 import { memo } from 'react'
 import { Link } from 'wouter'
-import { Sparkles } from 'lucide-react'
-import type { Message } from '@/lib/types'
+import { Play, Sparkles } from 'lucide-react'
+import { Button } from '@/components/ui'
+import type { Citation, Message } from '@/lib/types'
+import { SourcesList } from '@/features/search/SourcesList'
 import { useLiveReply } from '../chatStore'
 import type { MessageActions } from '../messageActions'
 import { rowPropsEqual } from '../messageUtils'
@@ -20,6 +22,8 @@ export interface AssistantMessageProps {
   canRemember: boolean
   actions: MessageActions
 }
+
+const NO_CITATIONS: Citation[] = []
 
 function TypingDots() {
   return (
@@ -46,8 +50,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const content = live ? live.content : message.content
   const reasoning = live ? live.reasoning : (message.reasoning ?? '')
   const images = live ? live.images : (message.images ?? [])
+  const citations = live ? live.citations : (message.citations ?? NO_CITATIONS)
   const waiting = streaming && !content && !reasoning && images.length === 0
   const settled = status !== 'streaming'
+  const interrupted = status === 'stopped' && !!message.interrupted
 
   return (
     <article className="flex flex-col gap-1" aria-busy={streaming || undefined}>
@@ -57,6 +63,19 @@ export const AssistantMessage = memo(function AssistantMessage({
       {images.length > 0 && (
         <div className="mt-1">
           <GeneratedImages images={images} onOpen={actions.openImage} />
+        </div>
+      )}
+      {citations.length > 0 && (
+        <div className="mt-1">
+          <SourcesList citations={citations} />
+        </div>
+      )}
+      {interrupted && canRegenerate && (
+        <div className="mt-1 flex items-center gap-3 rounded-2xl border border-border bg-surface py-1.5 pr-1.5 pl-3.5">
+          <p className="min-w-0 flex-1 text-[14px] leading-snug text-muted">The reply was cut off.</p>
+          <Button variant="secondary" icon={<Play className="size-4" />} onClick={() => actions.continueReply(message.id)}>
+            Continue
+          </Button>
         </div>
       )}
       {status === 'error' && (
@@ -75,6 +94,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           content={content}
           modelLabel={modelLabel}
           stopped={status === 'stopped'}
+          interrupted={interrupted}
           canRegenerate={canRegenerate && status !== 'error'}
           canRemember={canRemember && status === 'done'}
           actions={actions}

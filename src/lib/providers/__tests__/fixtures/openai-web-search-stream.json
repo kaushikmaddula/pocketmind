@@ -1,0 +1,133 @@
+[
+  { "type": "response.created", "sequence_number": 0, "response": { "id": "resp_ws1", "status": "in_progress", "output": [] } },
+  { "type": "response.output_item.added", "sequence_number": 1, "output_index": 0, "item": { "id": "ws_1", "type": "web_search_call", "status": "in_progress" } },
+  { "type": "response.web_search_call.in_progress", "sequence_number": 2, "output_index": 0, "item_id": "ws_1" },
+  { "type": "response.web_search_call.searching", "sequence_number": 3, "output_index": 0, "item_id": "ws_1" },
+  { "type": "response.web_search_call.completed", "sequence_number": 4, "output_index": 0, "item_id": "ws_1" },
+  {
+    "type": "response.output_item.done",
+    "sequence_number": 5,
+    "output_index": 0,
+    "item": { "id": "ws_1", "type": "web_search_call", "status": "completed", "action": { "type": "search", "query": "positive news today" } }
+  },
+  {
+    "type": "response.output_item.added",
+    "sequence_number": 6,
+    "output_index": 1,
+    "item": { "id": "msg_1", "type": "message", "status": "in_progress", "role": "assistant", "content": [] }
+  },
+  {
+    "type": "response.content_part.added",
+    "sequence_number": 7,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "part": { "type": "output_text", "text": "", "annotations": [] }
+  },
+  { "type": "response.output_text.delta", "sequence_number": 8, "item_id": "msg_1", "output_index": 1, "content_index": 0, "delta": "A coral reef bounced back " },
+  {
+    "type": "response.output_text.delta",
+    "sequence_number": 9,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "delta": "([apnews.com](https://apnews.com/article/coral-reef?utm_source=openai))."
+  },
+  {
+    "type": "response.output_text.annotation.added",
+    "sequence_number": 10,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "annotation_index": 0,
+    "annotation": {
+      "type": "url_citation",
+      "start_index": 26,
+      "end_index": 98,
+      "url": "https://apnews.com/article/coral-reef?utm_source=openai",
+      "title": "Coral reef bounces back after record heat"
+    }
+  },
+  {
+    "type": "response.output_text.delta",
+    "sequence_number": 11,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "delta": " More ([bbc.co.uk](https://www.bbc.co.uk/news/science?utm_source=openai))"
+  },
+  {
+    "type": "response.output_text.annotation.added",
+    "sequence_number": 12,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "annotation_index": 1,
+    "annotation": {
+      "type": "url_citation",
+      "start_index": 105,
+      "end_index": 175,
+      "url": "https://www.bbc.co.uk/news/science?utm_source=openai",
+      "title": "Science news"
+    }
+  },
+  {
+    "type": "response.output_text.annotation.added",
+    "sequence_number": 13,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "annotation_index": 2,
+    "annotation": {
+      "type": "url_citation",
+      "start_index": 176,
+      "end_index": 240,
+      "url": "https://apnews.com/article/coral-reef/?utm_source=openai",
+      "title": "Coral reef bounces back after record heat"
+    }
+  },
+  { "type": "response.output_text.done", "sequence_number": 14, "item_id": "msg_1", "output_index": 1, "content_index": 0, "text": "A coral reef bounced back" },
+  {
+    "type": "response.content_part.done",
+    "sequence_number": 15,
+    "item_id": "msg_1",
+    "output_index": 1,
+    "content_index": 0,
+    "part": {
+      "type": "output_text",
+      "text": "A coral reef bounced back",
+      "annotations": [
+        { "type": "url_citation", "url": "https://apnews.com/article/coral-reef?utm_source=openai", "title": "Coral reef bounces back after record heat" },
+        { "type": "url_citation", "url": "https://www.bbc.co.uk/news/science?utm_source=openai", "title": "Science news" }
+      ]
+    }
+  },
+  {
+    "type": "response.completed",
+    "sequence_number": 16,
+    "response": {
+      "id": "resp_ws1",
+      "status": "completed",
+      "output": [
+        { "id": "ws_1", "type": "web_search_call", "status": "completed", "action": { "type": "search", "query": "positive news today" } },
+        {
+          "id": "msg_1",
+          "type": "message",
+          "status": "completed",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "A coral reef bounced back",
+              "annotations": [
+                { "type": "url_citation", "url": "https://apnews.com/article/coral-reef?utm_source=openai", "title": "Coral reef bounces back after record heat" },
+                { "type": "url_citation", "url": "https://www.bbc.co.uk/news/science?utm_source=openai", "title": "Science news" }
+              ]
+            }
+          ]
+        }
+      ],
+      "usage": { "input_tokens": 2000, "output_tokens": 100, "output_tokens_details": { "reasoning_tokens": 0 }, "total_tokens": 2100 }
+    }
+  }
+]

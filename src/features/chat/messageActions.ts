@@ -9,6 +9,8 @@ export interface ViewerImage {
 /** Stable callbacks shared by every message row (kept in one object so memoized rows don't re-render). */
 export interface MessageActions {
   regenerate(): void
+  /** resumes an interrupted reply in place */
+  continueReply(messageId: string): void
   editAndResend(messageId: string, text: string): void
   remember(message: Message): Promise<void>
   openImage(image: ViewerImage): void

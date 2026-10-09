@@ -180,6 +180,8 @@ export interface LockSettings {
   /** base64 salt */
   salt: string
   iterations: number
+  /** 4–6; lets the PIN pad auto-submit */
+  pinLength?: number
   /** lock after the app has been hidden/idle this long; 0 = immediately */
   autoLockMinutes: number
 }

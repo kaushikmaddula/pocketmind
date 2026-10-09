@@ -8,7 +8,7 @@ import { ImageIcon } from 'lucide-react'
 import 'katex/dist/katex.min.css'
 import '../markdown.css'
 import { cn } from '@/lib/cn'
-import { normalizeMath, splitMarkdownBlocks } from '../markdownBlocks'
+import { escapeCurrency, normalizeMath, splitMarkdownBlocks } from '../markdownBlocks'
 import { CodeBlock } from './CodeBlock'
 
 interface LooseNode {
@@ -99,7 +99,7 @@ export interface MarkdownProps {
 /** Model output renderer. Split into blocks so streaming only re-parses the tail. */
 export function Markdown({ text, streaming, className }: MarkdownProps) {
   const deferred = useDeferredValue(text)
-  const blocks = useMemo(() => splitMarkdownBlocks(normalizeMath(deferred)), [deferred])
+  const blocks = useMemo(() => splitMarkdownBlocks(normalizeMath(escapeCurrency(deferred))), [deferred])
   return (
     <div className={cn('markdown', streaming && 'is-streaming', className)}>
       {blocks.map((block, i) => (

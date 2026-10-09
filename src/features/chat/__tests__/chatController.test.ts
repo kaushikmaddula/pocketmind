@@ -5,8 +5,9 @@ import { buildMemoryPrompt } from '@/lib/memory'
 import { onTurnComplete } from '@/lib/afterTurn'
 import { getSettings, updateSettings } from '@/lib/settings'
 import { NEW_CHAT_TITLE, type ModelInfo } from '@/lib/types'
-import { editAndResend, hasActiveRun, regenerate, sendMessage, stopReply } from '../chatController'
+import { continueReply, editAndResend, hasActiveRun, regenerate, sendMessage, stopReply } from '../chatController'
 import { useChatStore } from '../chatStore'
+import { CONTINUE_PROMPT } from '../requestBuilder'
 
 vi.mock('@/lib/providers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/providers')>()),
@@ -163,5 +164,112 @@ describe('chatController', () => {
     const id = await send('Hi')
     expect((await messagesFor(id))[1]).toMatchObject({ status: 'error', errorCode: 'missing_key' })
     expect(stream).not.toHaveBeenCalled()
+  })
+
+  it('stores web search + assistant on creation and saves streamed citations', async () => {
+    const searchModel = { ...model, supportsWebSearch: true }
+    stream.mockImplementationOnce(async (_req, cb) => {
+      cb.onText('See ')
+      cb.onCitations?.([{ url: 'https://a.example' }])
+      cb.onCitations?.([{ url: 'https://a.example' }, { url: 'https://b.example', title: 'B' }])
+      return { usage: { inputTokens: 1, outputTokens: 1 } }
+    })
+    const turn = await sendMessage({ model: searchModel, text: 'News?', newChat: { memoryEnabled: true, webSearch: true, assistantId: 'as1' } })
+    await turn!.done
+    expect(await db.conversations.get(turn!.conversationId)).toMatchObject({ webSearch: true, assistantId: 'as1' })
+    expect(stream.mock.calls[0]![0].webSearch).toBe(true)
+    expect((await messagesFor(turn!.conversationId))[1]!.citations).toEqual([{ url: 'https://a.example' }, { url: 'https://b.example', title: 'B' }])
+
+    // same chat (search on), but this model can't search
+    replyWith(['Plain'])
+    await send('Again', turn!.conversationId)
+    expect(stream.mock.calls[1]![0].webSearch).toBeUndefined()
+  })
+
+  it('keeps a reply cut off by a network drop as interrupted, without an error', async () => {
+    stream.mockImplementationOnce(async (_req, cb) => {
+      cb.onText('Half an ')
+      throw new ProviderError('openai', 'network', 'Load failed')
+    })
+    const id = await send('Tell me a story')
+    const assistant = (await messagesFor(id))[1]
+    expect(assistant).toMatchObject({ status: 'stopped', interrupted: true, content: 'Half an ' })
+    expect(assistant!.error).toBeUndefined()
+    expect(onTurnComplete).not.toHaveBeenCalled()
+  })
+
+  it('still reports a network error when nothing arrived', async () => {
+    stream.mockRejectedValueOnce(new ProviderError('openai', 'network', 'Load failed'))
+    const id = await send('Hi')
+    expect((await messagesFor(id))[1]).toMatchObject({ status: 'error', errorCode: 'network' })
+  })
+
+  it('treats a stream that ends without finishing as interrupted', async () => {
+    stream.mockImplementationOnce(async (_req, cb) => {
+      cb.onText('Partial')
+      return {}
+    })
+    const id = await send('Hi')
+    expect((await messagesFor(id))[1]).toMatchObject({ status: 'stopped', interrupted: true, content: 'Partial' })
+  })
+
+  it('treats any transport failure after the app was hidden as an interruption', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get')
+    stream.mockImplementationOnce(async (_req, cb) => {
+      visibility.mockReturnValue('hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+      cb.onText('So far')
+      throw new ProviderError('openai', 'unknown', 'The network connection was lost.')
+    })
+    try {
+      const id = await send('Hi')
+      expect((await messagesFor(id))[1]).toMatchObject({ status: 'stopped', interrupted: true, content: 'So far' })
+    } finally {
+      visibility.mockRestore()
+    }
+  })
+
+  it('continues an interrupted reply in the same message', async () => {
+    stream.mockImplementationOnce(async (_req, cb) => {
+      cb.onText('Roses are red, ')
+      cb.onCitations?.([{ url: 'https://a.example' }])
+      throw new ProviderError('openai', 'network', 'Load failed')
+    })
+    const id = await send('Write a poem')
+    const partial = (await messagesFor(id))[1]!
+
+    stream.mockImplementationOnce(async (_req, cb) => {
+      cb.onText('violets are blue.')
+      cb.onCitations?.([{ url: 'https://a.example' }, { url: 'https://b.example' }])
+      return { usage: { inputTokens: 20, outputTokens: 6 }, finishReason: 'stop' }
+    })
+    await continueReply(id, partial.id, model)
+
+    const all = await messagesFor(id)
+    expect(all).toHaveLength(2)
+    expect(all[1]).toMatchObject({ id: partial.id, status: 'done', content: 'Roses are red, violets are blue.' })
+    expect(all[1]!.interrupted).toBeUndefined()
+    expect(all[1]!.citations).toEqual([{ url: 'https://a.example' }, { url: 'https://b.example' }])
+    expect(all[1]!.usage).toMatchObject({ inputTokens: 20, outputTokens: 6 })
+    expect(stream.mock.calls[1]![0].messages).toEqual([
+      { role: 'system', content: 'Known facts: likes tea' },
+      { role: 'user', content: 'Write a poem' },
+      { role: 'assistant', content: 'Roses are red, ' },
+      { role: 'user', content: CONTINUE_PROMPT },
+    ])
+    expect(onTurnComplete).toHaveBeenCalledWith(id, partial.id)
+  })
+
+  it('merges usage across the original and continued request', async () => {
+    replyWith(['A'], { inputTokens: 10, outputTokens: 5 })
+    const id = await send('Hi')
+    const reply = (await messagesFor(id))[1]!
+    await db.messages.update(reply.id, { status: 'stopped', interrupted: true })
+    replyWith(['B'], { inputTokens: 12, outputTokens: 3 })
+    await continueReply(id, reply.id, model)
+    const merged = (await messagesFor(id))[1]!
+    expect(merged.content).toBe('AB')
+    expect(merged.usage).toMatchObject({ inputTokens: 22, outputTokens: 8 })
+    expect(merged.usage?.costUsd).toBeCloseTo((10 + 5 * 2 + 12 + 3 * 2) / 1e6)
   })
 })

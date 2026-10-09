@@ -3,11 +3,13 @@ import { getSettings } from './settings'
 import {
   PROVIDER_IDS,
   type ApiKeys,
+  type Assistant,
   type Attachment,
   type Conversation,
   type GeneratedImage,
   type Memory,
   type Message,
+  type SavedPrompt,
   type Settings,
 } from './types'
 
@@ -29,12 +31,17 @@ export interface BackupFile {
   conversations: Conversation[]
   messages: BackupMessage[]
   memories: Memory[]
+  /** user-made assistants only (built-ins ship with the app); absent in older backups */
+  assistants?: Assistant[]
+  prompts?: SavedPrompt[]
 }
 
 export interface ImportResult {
   conversations: number
   messages: number
   memories: number
+  assistants: number
+  prompts: number
 }
 
 export class BackupError extends Error {
@@ -51,12 +58,21 @@ export function backupFileName(date = new Date()): string {
 }
 
 export async function exportBackup({ includeKeys }: { includeKeys: boolean }): Promise<Blob> {
-  const [settings, conversations, messages, memories] = await db.transaction(
+  const [settings, conversations, messages, memories, assistants, prompts] = await db.transaction(
     'r',
-    [db.settings, db.conversations, db.messages, db.memories],
-    async () => [await getSettings(), await db.conversations.toArray(), await db.messages.toArray(), await db.memories.toArray()] as const,
+    [db.settings, db.conversations, db.messages, db.memories, db.assistants, db.prompts],
+    async () =>
+      [
+        await getSettings(),
+        await db.conversations.toArray(),
+        await db.messages.toArray(),
+        await db.memories.toArray(),
+        await db.assistants.toArray(),
+        await db.prompts.toArray(),
+      ] as const,
   )
-  const { keys, ...rest } = settings
+  // The PIN lock is device-local: restoring it elsewhere could lock someone out.
+  const { keys, lock: _lock, ...rest } = settings
   const file: BackupFile = {
     app: APP,
     version: VERSION,
@@ -65,6 +81,8 @@ export async function exportBackup({ includeKeys }: { includeKeys: boolean }): P
     conversations,
     messages: await Promise.all(messages.map(serializeMessage)),
     memories,
+    assistants: assistants.filter((a) => !a.builtIn),
+    prompts,
   }
   return new Blob([JSON.stringify(file)], { type: 'application/json' })
 }
@@ -84,20 +102,30 @@ export async function importBackup(file: Blob): Promise<ImportResult> {
   const conversations = asArray(raw.conversations).filter(isConversation)
   const memories = asArray(raw.memories).filter(isMemory)
   const messages = asArray(raw.messages).filter(isBackupMessage).map(deserializeMessage)
+  const assistants = asArray(raw.assistants).filter(isAssistant).filter((a) => !a.builtIn)
+  const prompts = asArray(raw.prompts).filter(isSavedPrompt)
   const importedSettings = isRecord(raw.settings) ? (raw.settings as Partial<Settings>) : {}
 
-  await db.transaction('rw', [db.conversations, db.messages, db.memories, db.settings], async () => {
+  await db.transaction('rw', [db.conversations, db.messages, db.memories, db.assistants, db.prompts, db.settings], async () => {
     await db.conversations.bulkPut(conversations)
     await db.messages.bulkPut(messages)
     await db.memories.bulkPut(memories)
+    await db.assistants.bulkPut(assistants)
+    await db.prompts.bulkPut(prompts)
     const current = await getSettings()
     await db.settings.put({ ...mergeSettings(current, importedSettings), id: 'settings' })
   })
 
-  return { conversations: conversations.length, messages: messages.length, memories: memories.length }
+  return {
+    conversations: conversations.length,
+    messages: messages.length,
+    memories: memories.length,
+    assistants: assistants.length,
+    prompts: prompts.length,
+  }
 }
 
-/** Existing values win; the backup only fills gaps. Favorites and recents are unioned. */
+/** Existing values win; the backup only fills gaps. Favorites and recents are unioned. The app lock is never imported. */
 export function mergeSettings(current: Settings, incoming: Partial<Settings>): Settings {
   const keys: ApiKeys = { ...current.keys }
   if (isRecord(incoming.keys)) {
@@ -171,6 +199,30 @@ function isConversation(v: unknown): v is Conversation {
 
 function isMemory(v: unknown): v is Memory {
   return isRecord(v) && typeof v.id === 'string' && typeof v.text === 'string'
+}
+
+function isAssistant(v: unknown): v is Assistant {
+  return (
+    isRecord(v) &&
+    typeof v.id === 'string' &&
+    typeof v.name === 'string' &&
+    typeof v.emoji === 'string' &&
+    typeof v.instructions === 'string' &&
+    typeof v.memoryEnabled === 'boolean' &&
+    typeof v.createdAt === 'number' &&
+    typeof v.updatedAt === 'number'
+  )
+}
+
+function isSavedPrompt(v: unknown): v is SavedPrompt {
+  return (
+    isRecord(v) &&
+    typeof v.id === 'string' &&
+    typeof v.title === 'string' &&
+    typeof v.text === 'string' &&
+    typeof v.createdAt === 'number' &&
+    typeof v.updatedAt === 'number'
+  )
 }
 
 function isBackupMessage(v: unknown): v is BackupMessage {

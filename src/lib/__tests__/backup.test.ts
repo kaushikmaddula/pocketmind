@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { db } from '../db'
 import { getSettings, updateSettings } from '../settings'
 import { BackupError, backupFileName, blobToDataUrl, dataUrlToBlob, exportBackup, importBackup } from '../backup'
-import type { Conversation, Memory, Message, ModelInfo } from '../types'
+import type { Assistant, Conversation, LockSettings, Memory, Message, ModelInfo, SavedPrompt } from '../types'
 
 const bytes = new Uint8Array([0, 1, 2, 3, 250, 255])
 
@@ -52,11 +52,31 @@ const model: ModelInfo = {
   kind: 'chat',
 }
 
+const assistant: Assistant = {
+  id: 'as1',
+  name: 'Chef',
+  emoji: '🍳',
+  instructions: 'Suggest vegetarian recipes.',
+  modelKey: 'openai:gpt-5',
+  memoryEnabled: false,
+  webSearch: true,
+  createdAt: 3,
+  updatedAt: 4,
+}
+
+const builtIn: Assistant = { ...assistant, id: 'builtin-coder', name: 'Coder', builtIn: true }
+
+const prompt: SavedPrompt = { id: 'p1', title: 'Summarize', text: 'Summarize this in 3 bullets:', createdAt: 6, updatedAt: 7 }
+
+const lock: LockSettings = { pinHash: 'aGFzaA==', salt: 'c2FsdA==', iterations: 1000, autoLockMinutes: 5 }
+
 async function seed() {
   await db.conversations.put(conversation)
   await db.messages.bulkPut([userMessage, assistantMessage])
   await db.memories.put(memory)
   await db.models.put(model)
+  await db.assistants.bulkPut([assistant, builtIn])
+  await db.prompts.put(prompt)
   await updateSettings({
     keys: { openrouter: 'sk-or-v1-original', openai: 'sk-original' },
     theme: 'dark',
@@ -92,17 +112,29 @@ describe('backup', () => {
     expect(attachment.blob).toMatch(/^data:image\/jpeg;base64,/)
   })
 
-  it('round-trips chats, blobs and memories into an empty database', async () => {
+  it('exports user assistants and prompts but never built-ins or the app lock', async () => {
+    await seed()
+    await updateSettings({ lock })
+    const json = await readJson(await exportBackup({ includeKeys: true }))
+    expect(json.assistants).toEqual([assistant])
+    expect(json.prompts).toEqual([prompt])
+    expect(json.settings.lock).toBeUndefined()
+    expect(json.settings.keys.openai).toBe('sk-original')
+  })
+
+  it('round-trips chats, blobs, memories, assistants and prompts into an empty database', async () => {
     await seed()
     const blob = await exportBackup({ includeKeys: false })
     await clearAll()
     await updateSettings({ keys: { xai: 'xai-existing' }, theme: 'light', onboarded: true })
 
     const result = await importBackup(blob)
-    expect(result).toEqual({ conversations: 1, messages: 2, memories: 1 })
+    expect(result).toEqual({ conversations: 1, messages: 2, memories: 1, assistants: 1, prompts: 1 })
 
     expect(await db.conversations.get('c1')).toEqual(conversation)
     expect(await db.memories.get('mem1')).toEqual(memory)
+    expect(await db.assistants.toArray()).toEqual([assistant])
+    expect(await db.prompts.get('p1')).toEqual(prompt)
     const m1 = await db.messages.get('m1')
     const restored = m1!.attachments![0]!
     expect(restored.blob).toBeInstanceOf(Blob)
@@ -129,6 +161,29 @@ describe('backup', () => {
     await importBackup(blob)
     const { keys } = await getSettings()
     expect(keys).toEqual({ openai: 'sk-new', openrouter: 'sk-or-v1-original' })
+  })
+
+  it('never imports a lock and keeps the current one', async () => {
+    const file = { app: 'pocketmind', version: 1, settings: { lock, theme: 'dark' }, conversations: [], messages: [], memories: [] }
+    await updateSettings({ onboarded: true })
+    await importBackup(new Blob([JSON.stringify(file)]))
+    expect((await getSettings()).lock).toBeUndefined()
+
+    const mine: LockSettings = { ...lock, pinHash: 'bWluZQ==' }
+    await updateSettings({ lock: mine })
+    await importBackup(new Blob([JSON.stringify(file)]))
+    expect((await getSettings()).lock).toEqual(mine)
+  })
+
+  it('imports older backups without assistants or prompts, skipping built-in or malformed rows', async () => {
+    const old = { app: 'pocketmind', version: 1, settings: {}, conversations: [conversation], messages: [], memories: [] }
+    const first = await importBackup(new Blob([JSON.stringify(old)]))
+    expect(first).toEqual({ conversations: 1, messages: 0, memories: 0, assistants: 0, prompts: 0 })
+
+    const mixed = { ...old, assistants: [builtIn, { id: 'x', name: 'Broken' }, assistant], prompts: [{ id: 'y' }, prompt] }
+    const result = await importBackup(new Blob([JSON.stringify(mixed)]))
+    expect(result).toMatchObject({ assistants: 1, prompts: 1 })
+    expect((await db.assistants.toArray()).map((a) => a.id)).toEqual(['as1'])
   })
 
   it('merges by id instead of replacing', async () => {

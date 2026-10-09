@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { pickDefaultModelKey, providerOfKey, shortModelName, withCost } from '../modelSelection'
+import { effectiveEffort, effortOptions, pickDefaultModelKey, providerOfKey, shortModelName, withCost } from '../modelSelection'
 
 const models = [
   { key: 'openai:dall-e-3', kind: 'image' as const },
@@ -49,5 +49,20 @@ describe('withCost', () => {
   it('leaves usage alone when pricing is unknown', () => {
     expect(withCost({ inputTokens: 5 }, { kind: 'chat' })).toEqual({ inputTokens: 5 })
     expect(withCost(undefined, { kind: 'chat', pricing })).toBeUndefined()
+  })
+})
+
+describe('reasoning effort', () => {
+  it('offers only the levels the model accepts, plus default', () => {
+    expect(effortOptions(undefined)).toEqual(['default', 'low', 'medium', 'high'])
+    expect(effortOptions({ reasoningEfforts: ['high', 'low'] })).toEqual(['default', 'low', 'high'])
+  })
+
+  it('drops efforts the model would reject', () => {
+    const limited = { supportsReasoning: true, reasoningEfforts: ['high' as const] }
+    expect(effectiveEffort(limited, 'high')).toBe('high')
+    expect(effectiveEffort(limited, 'low')).toBeUndefined()
+    expect(effectiveEffort({ supportsReasoning: false }, 'high')).toBeUndefined()
+    expect(effectiveEffort({ supportsReasoning: true }, 'medium')).toBe('medium')
   })
 })

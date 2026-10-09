@@ -1,4 +1,21 @@
-import { PROVIDER_IDS, PROVIDERS, type ModelInfo, type ProviderId, type Settings, type Usage } from '@/lib/types'
+import { PROVIDER_IDS, PROVIDERS, type ModelInfo, type ProviderId, type ReasoningEffort, type Settings, type Usage } from '@/lib/types'
+
+const EFFORT_LEVELS: Exclude<ReasoningEffort, 'default'>[] = ['low', 'medium', 'high']
+
+/** Levels the model accepts (always led by 'default'). */
+export function effortOptions(model: Pick<ModelInfo, 'reasoningEfforts'> | undefined): ReasoningEffort[] {
+  const allowed = model?.reasoningEfforts
+  return ['default', ...EFFORT_LEVELS.filter((level) => !allowed || allowed.includes(level))]
+}
+
+/** The chat's effort if this model supports it, else undefined (provider default). */
+export function effectiveEffort(
+  model: Pick<ModelInfo, 'supportsReasoning' | 'reasoningEfforts'>,
+  effort: ReasoningEffort | undefined,
+): ReasoningEffort | undefined {
+  if (!model.supportsReasoning || !effort) return undefined
+  return effortOptions(model).includes(effort) ? effort : undefined
+}
 
 /** New chat model: default → most recent (still available) → first chat model. */
 export function pickDefaultModelKey(

@@ -27,6 +27,14 @@ function convertProse(text: string): string {
   })
 }
 
+const CURRENCY_RE = /(`+)[\s\S]*?\1|(?<![\\$])\$(?=\d)/g
+
+/** "$1.10 and $1.20" would otherwise parse as inline math; a dollar sign directly before a digit is treated as currency. */
+export function escapeCurrency(text: string): string {
+  if (!text.includes('$')) return text
+  return text.replace(CURRENCY_RE, (match: string, ticks?: string) => (ticks ? match : '\\$'))
+}
+
 /** Rewrites \( \) and \[ \] delimiters (common in model output) to remark-math's $ / $$, leaving code alone. */
 export function normalizeMath(text: string): string {
   if (!text.includes('\\[') && !text.includes('\\(')) return text

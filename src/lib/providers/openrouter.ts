@@ -63,6 +63,8 @@ export function normalizeOpenRouterModel(raw: OpenRouterRawModel): ModelInfo | u
     outputModalities: output,
     supportsReasoning: params.includes('reasoning') || params.includes('include_reasoning'),
     supportsTools: params.includes('tools'),
+    // The `web` plugin grounds any model (native search where available, otherwise Exa).
+    supportsWebSearch: kind === 'chat' && !id.endsWith(':online'),
     kind,
     free,
   }
@@ -112,6 +114,7 @@ export async function buildOpenRouterChatBody(req: ChatRequest): Promise<Json> {
   if (effort) body.reasoning = { effort }
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
   if (req.maxOutputTokens) body.max_tokens = req.maxOutputTokens
+  if (req.webSearch && model.supportsWebSearch) body.plugins = [{ id: 'web' }]
   return body
 }
 

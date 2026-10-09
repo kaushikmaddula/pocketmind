@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { GeneratedImage } from '@/lib/types'
+import { newId } from '@/lib/id'
+import type { Citation, GeneratedImage } from '@/lib/types'
 
 /** In-memory view of a reply while it streams (Dexie only gets throttled flushes). */
 export interface LiveReply {
@@ -7,6 +8,7 @@ export interface LiveReply {
   content: string
   reasoning: string
   images: GeneratedImage[]
+  citations: Citation[]
   /** final values written; kept briefly so the row doesn't flash stale Dexie content */
   finished: boolean
 }
@@ -16,9 +18,25 @@ interface ChatStoreState {
   live: Record<string, LiveReply>
   /** composer drafts keyed by conversation id ('new' for the new-chat screen) */
   drafts: Record<string, string>
+  /** React key of the new-chat screen ("/") */
+  newChatKey: string
+  /** the chat last created from the new-chat screen keeps that screen's key, so "/" → "/c/:id" doesn't remount */
+  adopted?: { conversationId: string; key: string }
 }
 
-export const useChatStore = create<ChatStoreState>()(() => ({ live: {}, drafts: {} }))
+export const useChatStore = create<ChatStoreState>()(() => ({ live: {}, drafts: {}, newChatKey: `new:${newId()}` }))
+
+/** Stable ChatScreen key: the new-chat screen and the chat it just created share one. */
+export function chatScreenKey(conversationId?: string): string {
+  const { newChatKey, adopted } = useChatStore.getState()
+  if (!conversationId) return newChatKey
+  return adopted?.conversationId === conversationId ? adopted.key : conversationId
+}
+
+/** Call before navigating "/" → "/c/:id": hands the new-chat key to `conversationId`; "/" gets a fresh one. */
+export function adoptNewChat(conversationId: string): void {
+  useChatStore.setState((s) => ({ adopted: { conversationId, key: s.newChatKey }, newChatKey: `new:${newId()}` }))
+}
 
 export function setLive(conversationId: string, reply: LiveReply): void {
   useChatStore.setState((s) => ({ live: { ...s.live, [conversationId]: reply } }))

@@ -4,6 +4,7 @@ import { Toaster } from '@/components/ui'
 import { useSettings } from '@/lib/settings'
 import type { Theme } from '@/lib/types'
 import { ChatScreen } from '@/features/chat/ChatScreen'
+import { chatScreenKey } from '@/features/chat/chatStore'
 import { PwaPrompts } from '@/features/pwa/PwaPrompts'
 import { LockGate } from '@/features/lock/LockGate'
 import { ensureBuiltInAssistants } from '@/lib/assistants'
@@ -50,9 +51,9 @@ export function App() {
           <Route path="/assistants" component={AssistantsScreen} />
           <Route path="/compare" component={CompareScreen} />
           <Route path="/usage" component={UsageScreen} />
-          <Route path="/c/:id">{(params) => <ChatScreen key={params.id} conversationId={params.id} />}</Route>
+          <Route path="/c/:id">{(params) => <ChatScreen key={chatScreenKey(params.id)} conversationId={params.id} />}</Route>
           <Route path="/">
-            <ChatScreen key="new" />
+            <ChatScreen key={chatScreenKey()} />
           </Route>
           <Route>
             <Redirect to="/" replace />

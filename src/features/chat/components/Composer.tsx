@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,8 @@ import type { Attachment, ModelInfo } from '@/lib/types'
 import { cn } from '@/lib/cn'
 import { newId } from '@/lib/id'
 import { IconButton, toast } from '@/components/ui'
+import { PromptMenu } from '@/features/assistants/PromptMenu'
+import { SearchToggle } from '@/features/search/SearchToggle'
 import {
   attachOptions,
   compatibilityWarning,
@@ -40,6 +43,7 @@ const MAX_INPUT_PX = 6 * 24 + 20
 export interface ComposerHandle {
   setText(text: string): void
   focus(): void
+  hasFocus(): boolean
 }
 
 export interface ComposerProps {
@@ -55,6 +59,8 @@ export interface ComposerProps {
   /** no usable model (setup card is shown instead) */
   disabled: boolean
   keyboardOpen: boolean
+  webSearch: boolean
+  onWebSearchChange(enabled: boolean): void
   onSend(text: string, attachments: Attachment[]): void
   onStop(): void
 }
@@ -72,6 +78,8 @@ export function Composer({
   online,
   disabled,
   keyboardOpen,
+  webSearch,
+  onWebSearchChange,
   onSend,
   onStop,
 }: ComposerProps) {
@@ -80,7 +88,10 @@ export function Composer({
   const [textFiles, setTextFiles] = useState<TextFileDraft[]>([])
   const [pending, setPending] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
+  /** draft the prompt menu was dismissed at; it reappears once the draft changes */
+  const [promptsDismissedAt, setPromptsDismissedAt] = useState<string | null>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const boxRef = useRef<HTMLDivElement>(null)
   const inputs = {
     camera: useRef<HTMLInputElement>(null),
     photos: useRef<HTMLInputElement>(null),
@@ -110,9 +121,34 @@ export function Composer({
       focus() {
         textareaRef.current?.focus()
       },
+      hasFocus() {
+        return !!textareaRef.current && document.activeElement === textareaRef.current
+      },
     }),
     [updateText],
   )
+
+  const showPrompts = text.startsWith('/') && promptsDismissedAt !== text && !menuOpen && !disabled
+  const closePrompts = useCallback(() => setPromptsDismissedAt(text), [text])
+  const pickPrompt = useCallback(
+    (value: string) => {
+      updateText(value)
+      setPromptsDismissedAt(value)
+      textareaRef.current?.focus()
+      requestAnimationFrame(() => moveCaretToEnd(textareaRef.current))
+    },
+    [updateText],
+  )
+
+  // Tapping anywhere outside the composer dismisses the prompt menu.
+  useEffect(() => {
+    if (!showPrompts) return
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target instanceof Node) || !boxRef.current?.contains(e.target)) closePrompts()
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [showPrompts, closePrompts])
 
   useLayoutEffect(() => autoGrow(textareaRef.current, MAX_INPUT_PX), [text])
 
@@ -211,6 +247,7 @@ export function Composer({
     ? compatibilityWarning(modelName, unreadableKinds(model, [...historyKinds.map((kind) => ({ kind })), ...attachments]))
     : null
   const hasTray = !imageModel && (attachments.length > 0 || textFiles.length > 0 || pending > 0)
+  const searchable = !!model?.supportsWebSearch
 
   return (
     <div className={cn('shrink-0 px-3 pt-1', !keyboardOpen && 'pb-safe')}>
@@ -227,8 +264,13 @@ export function Composer({
           </p>
         )
       )}
-      <div className="relative mb-2">
+      <div ref={boxRef} className="relative mb-2">
         {menuOpen && <AttachMenu options={options} onPick={pick} onClose={closeMenu} />}
+        {showPrompts && (
+          <div className="absolute inset-x-0 bottom-full z-40 mb-2">
+            <PromptMenu query={text.slice(1)} onPick={pickPrompt} onClose={closePrompts} />
+          </div>
+        )}
         <div className="rounded-[26px] border border-border bg-surface transition-colors focus-within:border-accent/50">
           {hasTray && (
             <AttachmentTray
@@ -250,6 +292,11 @@ export function Composer({
                 onClick={() => setMenuOpen((v) => !v)}
               />
             )}
+            {searchable && (
+              <span className="contents" onMouseDown={keepFocus}>
+                <SearchToggle enabled={webSearch} onChange={onWebSearchChange} model={model} />
+              </span>
+            )}
             <textarea
               ref={textareaRef}
               rows={1}
@@ -264,7 +311,7 @@ export function Composer({
               onPaste={onPaste}
               className={cn(
                 'min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 text-text outline-none placeholder:text-muted disabled:opacity-60',
-                options.length > 0 ? 'px-1' : 'px-3',
+                options.length > 0 || searchable ? 'px-1' : 'px-3',
               )}
             />
             {streaming ? (

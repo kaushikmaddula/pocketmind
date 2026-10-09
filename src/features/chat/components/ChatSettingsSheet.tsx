@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
-import { Sheet, Switch, TextArea } from '@/components/ui'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ClipboardCopy, Share } from 'lucide-react'
+import { Sheet, Spinner, Switch, TextArea, toast } from '@/components/ui'
+import { conversationToMarkdown, shareConversation } from '@/lib/exportChat'
 import { formatCost, formatTokens } from '@/lib/format'
 import type { ReasoningEffort } from '@/lib/types'
 import type { ChatTotals } from '../messageUtils'
@@ -9,6 +11,7 @@ export interface ChatPrefs {
   systemPrompt?: string
   reasoningEffort?: ReasoningEffort
   memoryEnabled: boolean
+  webSearch?: boolean
 }
 
 interface ChatSettingsSheetProps {
@@ -17,16 +20,15 @@ interface ChatSettingsSheetProps {
   prefs: ChatPrefs
   onChange(patch: Partial<ChatPrefs>): void
   supportsReasoning: boolean
+  /** levels the model accepts, led by 'default' */
+  efforts: ReasoningEffort[]
   globalMemoryEnabled: boolean
   totals: ChatTotals
+  /** saved chat to share; omitted on the new-chat screen */
+  conversationId?: string
 }
 
-const EFFORTS: { value: ReasoningEffort; label: string }[] = [
-  { value: 'default', label: 'Auto' },
-  { value: 'low', label: 'Low' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'high', label: 'High' },
-]
+const EFFORT_LABELS: Record<ReasoningEffort, string> = { default: 'Auto', low: 'Low', medium: 'Medium', high: 'High' }
 
 /** Local text state, saved 400ms after typing stops and when the sheet unmounts. */
 function SystemPromptField({ value, onCommit }: { value: string; onCommit(value: string): void }) {
@@ -72,7 +74,70 @@ function Stat({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function ChatSettingsSheet({ open, onClose, prefs, onChange, supportsReasoning, globalMemoryEnabled, totals }: ChatSettingsSheetProps) {
+function ActionRow({ icon, label, busy, onClick }: { icon: ReactNode; label: string; busy: boolean; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      onClick={onClick}
+      className="flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-[16px] transition active:bg-border/40 disabled:opacity-60"
+    >
+      <span className="flex size-8 shrink-0 items-center justify-center text-accent">{busy ? <Spinner className="size-4" /> : icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+    </button>
+  )
+}
+
+/** Safari only allows clipboard writes inside the tap, so hand it a pending blob instead of awaiting first. */
+async function copyMarkdown(conversationId: string): Promise<void> {
+  const markdown = conversationToMarkdown(conversationId)
+  if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+    const blob = markdown.then((md) => new Blob([md], { type: 'text/plain' }))
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })])
+    return
+  }
+  await navigator.clipboard.writeText(await markdown)
+}
+
+function ShareActions({ conversationId, onDone }: { conversationId: string; onDone(): void }) {
+  const [busy, setBusy] = useState<'share' | 'copy' | null>(null)
+
+  const share = () => {
+    setBusy('share')
+    shareConversation(conversationId)
+      .then((shared) => shared && onDone())
+      .catch(() => toast("Couldn't share this chat", { kind: 'error' }))
+      .finally(() => setBusy(null))
+  }
+
+  const copy = () => {
+    setBusy('copy')
+    copyMarkdown(conversationId)
+      .then(() => toast('Chat copied as Markdown', { kind: 'success' }))
+      .catch(() => toast("Couldn't copy this chat", { kind: 'error' }))
+      .finally(() => setBusy(null))
+  }
+
+  return (
+    <div className="divide-y divide-border overflow-hidden rounded-2xl bg-surface-2">
+      <ActionRow icon={<Share className="size-5" />} label="Share chat" busy={busy === 'share'} onClick={share} />
+      <ActionRow icon={<ClipboardCopy className="size-5" />} label="Copy as Markdown" busy={busy === 'copy'} onClick={copy} />
+    </div>
+  )
+}
+
+export function ChatSettingsSheet({
+  open,
+  onClose,
+  prefs,
+  onChange,
+  supportsReasoning,
+  efforts,
+  globalMemoryEnabled,
+  totals,
+  conversationId,
+}: ChatSettingsSheetProps) {
+  const effortValue = prefs.reasoningEffort && efforts.includes(prefs.reasoningEffort) ? prefs.reasoningEffort : 'default'
   return (
     <Sheet open={open} onClose={onClose} title="Chat settings">
       <div className="flex flex-col gap-5 px-4 pt-1 pb-5">
@@ -83,8 +148,8 @@ export function ChatSettingsSheet({ open, onClose, prefs, onChange, supportsReas
             <span className="px-1 text-sm font-medium text-muted">Reasoning effort</span>
             <SegmentedControl
               label="Reasoning effort"
-              value={prefs.reasoningEffort ?? 'default'}
-              options={EFFORTS}
+              value={effortValue}
+              options={efforts.map((value) => ({ value, label: EFFORT_LABELS[value] }))}
               onChange={(v) => onChange({ reasoningEffort: v })}
             />
           </section>
@@ -107,6 +172,7 @@ export function ChatSettingsSheet({ open, onClose, prefs, onChange, supportsReas
             <Stat label="Tokens" value={formatTokens(totals.tokens) || '0'} />
             <Stat label="Cost" value={totals.hasCost ? formatCost(totals.costUsd) : '—'} />
           </div>
+          {conversationId && <ShareActions conversationId={conversationId} onDone={onClose} />}
         </section>
       </div>
     </Sheet>

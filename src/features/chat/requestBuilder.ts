@@ -38,3 +38,18 @@ export function buildRequestMessages({ systemPrompt, memoryPrompt, history, mode
   }
   return out
 }
+
+export const CONTINUE_PROMPT = 'Continue exactly where you stopped. Do not repeat anything already written.'
+
+export interface ContinuationRequestInput extends RequestInput {
+  /** text of the interrupted reply, sent back as the assistant's turn */
+  partial: string
+}
+
+/** Pure: history (before the interrupted reply) + its partial text + a final "continue" user turn. */
+export function buildContinuationMessages({ partial, ...input }: ContinuationRequestInput): ChatRequestMessage[] {
+  const out = buildRequestMessages(input)
+  if (partial.trim()) out.push({ role: 'assistant', content: partial })
+  out.push({ role: 'user', content: CONTINUE_PROMPT })
+  return out
+}

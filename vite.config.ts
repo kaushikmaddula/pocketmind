@@ -68,5 +68,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
+    // PIN tests run real 200k-iteration PBKDF2; give them headroom when the suite runs in parallel.
+    testTimeout: 15_000,
   },
 })

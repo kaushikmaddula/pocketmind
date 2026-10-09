@@ -18,11 +18,13 @@ interface EmptyStateProps {
   modelName?: string
   imageModel: boolean
   onSuggestion(prompt: string): void
+  /** full-bleed row above the suggestions (the assistant picker) */
+  picker?: ReactNode
   /** replaces the suggestions (e.g. a setup card) */
   children?: ReactNode
 }
 
-export function EmptyState({ modelName, imageModel, onSuggestion, children }: EmptyStateProps) {
+export function EmptyState({ modelName, imageModel, onSuggestion, picker, children }: EmptyStateProps) {
   const suggestions = imageModel ? IMAGE_SUGGESTIONS : CHAT_SUGGESTIONS
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-7 px-5 py-8 text-center">
@@ -31,6 +33,7 @@ export function EmptyState({ modelName, imageModel, onSuggestion, children }: Em
         <h1 className="text-[26px] leading-tight font-semibold tracking-tight">What's on your mind?</h1>
         {modelName && <p className="-mt-1 text-[15px] text-muted">{modelName}</p>}
       </div>
+      {picker && <div className="-mx-5 -mb-3 self-stretch">{picker}</div>}
       {children ?? (
         <div className="grid w-full max-w-md grid-cols-2 gap-2">
           {suggestions.map((s) => (

@@ -30,6 +30,13 @@ describe('computeCost', () => {
     expect(withCost({}, { inputTokens: 1 })).toEqual({ inputTokens: 1 })
   })
 
+  it('adds per-call tool fees to computed (not provider-reported) cost', () => {
+    expect(withCost(priced, { inputTokens: 1_000_000 }, undefined, 0, 0.02)).toEqual({ inputTokens: 1_000_000, costUsd: 3.02 })
+    expect(withCost(priced, { inputTokens: 1_000_000 }, 0.5, 0, 0.02)).toEqual({ inputTokens: 1_000_000, costUsd: 0.5 })
+    expect(withCost({ free: true }, { inputTokens: 10 }, undefined, 0, 0.01)).toEqual({ inputTokens: 10, costUsd: 0.01 })
+    expect(withCost({}, { inputTokens: 10 }, undefined, 0, 0.01)).toEqual({ inputTokens: 10 })
+  })
+
   it('sums usage', () => {
     expect(sumUsage([{ inputTokens: 1, costUsd: 0.1 }, undefined, { inputTokens: 2, outputTokens: 5, costUsd: 0.2 }])).toEqual({
       inputTokens: 3,

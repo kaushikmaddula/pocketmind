@@ -53,4 +53,12 @@ describe('pickHelperModel', () => {
     ])
     expect(picked?.id).toBe('grok-4-1-fast-non-reasoning')
   })
+
+  it('never picks the multi-agent variant', () => {
+    const picked = pickHelperModel([
+      model({ provider: 'xai', id: 'grok-4.20-multi-agent-0309', pricing: { inputPerMTok: 0.1, outputPerMTok: 0.1 } }),
+      model({ provider: 'xai', id: 'grok-4.3', pricing: { inputPerMTok: 1.25, outputPerMTok: 2.5 } }),
+    ])
+    expect(picked?.id).toBe('grok-4.3')
+  })
 })

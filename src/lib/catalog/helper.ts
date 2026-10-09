@@ -1,7 +1,7 @@
 import type { ModelInfo } from '@/lib/types'
 
 const SMALL = /(^|[-_\s./:])(mini|nano|flash|lite|haiku|fast)($|[-_\s.:])/i
-const UNSUITED = /guard|safety|moderation|embed|search|online|deep-research|audio|tts|realtime|transcribe|ocr|codex|vision|image|router|auto$/i
+const UNSUITED = /guard|safety|moderation|embed|search|online|deep-research|multi-agent|audio|tts|realtime|transcribe|ocr|codex|vision|image|router|auto$/i
 const MIN_CONTEXT = 16_000
 
 function priceOf(m: ModelInfo): number | undefined {

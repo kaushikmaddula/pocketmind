@@ -28,9 +28,10 @@ export function DataSection() {
     try {
       const before = JSON.stringify((await getSettings()).keys)
       const r = await importBackup(file)
-      toast(`Imported ${plural(r.conversations, 'chat')}, ${plural(r.messages, 'message')}, ${plural(r.memories, 'memory', 'memories')}`, {
-        kind: 'success',
-      })
+      const parts = [plural(r.conversations, 'chat'), plural(r.messages, 'message'), plural(r.memories, 'memory', 'memories')]
+      if (r.assistants) parts.push(plural(r.assistants, 'assistant'))
+      if (r.prompts) parts.push(plural(r.prompts, 'prompt'))
+      toast(`Imported ${parts.join(', ')}`, { kind: 'success' })
       if (JSON.stringify((await getSettings()).keys) !== before) void syncCatalog()
     } catch (err) {
       toast(err instanceof BackupError ? err.message : 'Couldn’t import this backup.', { kind: 'error' })
@@ -56,7 +57,7 @@ export function DataSection() {
 
   return (
     <>
-      <ListGroup title="Data" footer="Backups include chats, attachments, memories and settings.">
+      <ListGroup title="Data" footer="Backups include chats, attachments, memories, assistants, prompts and settings. The app lock stays on this device.">
         <ListRow icon={<Download className="size-5" />} label="Export backup" onClick={() => setSheet('export')} />
         <ListRow
           icon={<Upload className="size-5" />}
@@ -129,7 +130,7 @@ function ExportSheet({ open, onClose }: { open: boolean; onClose(): void }) {
       }
     >
       <div className="flex flex-col gap-3 px-4 pb-3">
-        <p className="text-[15px] text-muted">Saves your chats, attachments, memories and settings to a JSON file.</p>
+        <p className="text-[15px] text-muted">Saves your chats, attachments, memories, assistants, prompts and settings to a JSON file.</p>
         <div className="overflow-hidden rounded-2xl bg-surface-2">
           <ListRow label="Include API keys" trailing={<Switch label="Include API keys" checked={includeKeys} onChange={setIncludeKeys} />} />
         </div>

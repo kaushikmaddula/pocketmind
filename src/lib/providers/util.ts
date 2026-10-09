@@ -34,10 +34,14 @@ export function toModalities(list: unknown): Modality[] {
   return out
 }
 
-/** The effort to send, or undefined when the model can't take one or the user left it on default. */
+/**
+ * The effort to send, or undefined when the model can't take one, the user left it on default,
+ * or the model only accepts other levels (the provider's default is used then).
+ */
 export function reasoningEffortFor(req: ChatRequest): Exclude<ReasoningEffort, 'default'> | undefined {
   const effort = req.reasoningEffort
   if (!req.model.supportsReasoning || !effort || effort === 'default') return undefined
+  if (req.model.reasoningEfforts && !req.model.reasoningEfforts.includes(effort)) return undefined
   return effort
 }
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Message } from '@/lib/types'
-import { chatTotals, metaLine, rowPropsEqual, sameMessage } from '../messageUtils'
+import { chatTotals, mergeCitations, mergeUsage, metaLine, rowPropsEqual, sameMessage } from '../messageUtils'
 
 const base: Message = { id: 'm1', conversationId: 'c1', role: 'assistant', content: 'Hello', status: 'done', createdAt: 1 }
 
@@ -18,6 +18,23 @@ describe('messageUtils', () => {
   it('formats the meta line', () => {
     expect(metaLine('GPT-4o', { inputTokens: 1000, outputTokens: 234, costUsd: 0.0012 })).toBe('GPT-4o · $0.0012 · 1.2k tokens')
     expect(metaLine('GPT-4o', undefined, true)).toBe('GPT-4o · Stopped')
+    expect(metaLine('GPT-4o', undefined, true, true)).toBe('GPT-4o · Interrupted')
+  })
+
+  it('merges usage and citations for continued replies', () => {
+    expect(mergeUsage(undefined, { outputTokens: 1 })).toEqual({ outputTokens: 1 })
+    expect(mergeUsage({ inputTokens: 10, costUsd: 0.1 }, { inputTokens: 5, outputTokens: 2 })).toEqual({ inputTokens: 15, outputTokens: 2, costUsd: 0.1 })
+    const a = { url: 'https://a.example' }
+    const b = { url: 'https://b.example' }
+    expect(mergeCitations([a], [a, b])).toEqual([a, b])
+    const next = [b]
+    expect(mergeCitations([], next)).toBe(next)
+  })
+
+  it('compares interrupted flags and citations', () => {
+    expect(sameMessage(base, { ...base, interrupted: true })).toBe(false)
+    expect(sameMessage({ ...base, citations: [{ url: 'u' }] }, { ...base, citations: [{ url: 'u' }] })).toBe(true)
+    expect(sameMessage({ ...base, citations: [{ url: 'u' }] }, { ...base, citations: [{ url: 'v' }] })).toBe(false)
   })
 
   it('compares messages by value', () => {

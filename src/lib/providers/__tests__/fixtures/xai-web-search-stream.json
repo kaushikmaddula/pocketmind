@@ -1,0 +1,102 @@
+[
+  { "type": "response.created", "sequence_number": 0, "response": { "id": "5808284d", "status": "in_progress", "output": [] } },
+  {
+    "type": "response.output_item.added",
+    "sequence_number": 1,
+    "output_index": 0,
+    "item": { "id": "ws_5808284d_0", "type": "web_search_call", "status": "in_progress", "action": { "type": "search", "query": "xAI company" } }
+  },
+  {
+    "type": "response.output_item.done",
+    "sequence_number": 2,
+    "output_index": 0,
+    "item": { "id": "ws_5808284d_0", "type": "web_search_call", "status": "completed", "action": { "type": "search", "query": "xAI company" } }
+  },
+  { "type": "response.reasoning_summary_text.delta", "sequence_number": 3, "item_id": "rs_5808284d", "summary_index": 0, "delta": "Searching the web." },
+  {
+    "type": "response.output_item.added",
+    "sequence_number": 4,
+    "output_index": 2,
+    "item": { "id": "msg_5808284d", "type": "message", "status": "in_progress", "role": "assistant", "content": [] }
+  },
+  {
+    "type": "response.output_text.delta",
+    "sequence_number": 5,
+    "item_id": "msg_5808284d",
+    "output_index": 2,
+    "content_index": 0,
+    "delta": "xAI is an AI company founded in 2023.[[1]](https://x.ai/company)"
+  },
+  {
+    "type": "response.output_text.delta",
+    "sequence_number": 6,
+    "item_id": "msg_5808284d",
+    "output_index": 2,
+    "content_index": 0,
+    "delta": " It builds Grok.[[2]](https://x.ai/)[[3]](https://en.wikipedia.org/wiki/XAI_(company))"
+  },
+  {
+    "type": "response.output_item.done",
+    "sequence_number": 7,
+    "output_index": 2,
+    "item": {
+      "id": "msg_5808284d",
+      "type": "message",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "xAI is an AI company founded in 2023.[[1]](https://x.ai/company) It builds Grok.[[2]](https://x.ai/)[[3]](https://en.wikipedia.org/wiki/XAI_(company))",
+          "logprobs": [],
+          "annotations": [
+            { "type": "url_citation", "url": "https://x.ai/company", "start_index": 37, "end_index": 64, "title": "1" },
+            { "type": "url_citation", "url": "https://x.ai/", "start_index": 80, "end_index": 100, "title": "2" },
+            { "type": "url_citation", "url": "https://en.wikipedia.org/wiki/XAI_(company)", "start_index": 100, "end_index": 150, "title": "3" }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "type": "response.completed",
+    "sequence_number": 8,
+    "response": {
+      "id": "5808284d",
+      "object": "response",
+      "status": "completed",
+      "model": "grok-4.3",
+      "output": [
+        { "id": "ws_5808284d_0", "type": "web_search_call", "status": "completed", "action": { "type": "search", "query": "xAI company" } },
+        {
+          "id": "msg_5808284d",
+          "type": "message",
+          "status": "completed",
+          "role": "assistant",
+          "content": [
+            {
+              "type": "output_text",
+              "text": "xAI is an AI company founded in 2023.[[1]](https://x.ai/company) It builds Grok.[[2]](https://x.ai/)[[3]](https://en.wikipedia.org/wiki/XAI_(company))",
+              "annotations": [
+                { "type": "url_citation", "url": "https://x.ai/company", "start_index": 37, "end_index": 64, "title": "1" },
+                { "type": "url_citation", "url": "https://x.ai/", "start_index": 80, "end_index": 100, "title": "2" },
+                { "type": "url_citation", "url": "https://en.wikipedia.org/wiki/XAI_(company)", "start_index": 100, "end_index": 150, "title": "3" }
+              ]
+            }
+          ]
+        }
+      ],
+      "usage": {
+        "input_tokens": 3200,
+        "input_tokens_details": { "cached_tokens": 0 },
+        "output_tokens": 60,
+        "output_tokens_details": { "reasoning_tokens": 240 },
+        "total_tokens": 3500,
+        "num_sources_used": 0,
+        "num_server_side_tools_used": 1,
+        "server_side_tool_usage_details": { "web_search_calls": 1, "x_search_calls": 0 },
+        "cost_in_usd_ticks": 105000000
+      }
+    }
+  }
+]

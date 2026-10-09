@@ -67,6 +67,16 @@ describe('HistoryDrawer', () => {
     expect(window.location.pathname).toBe('/c/c2')
   })
 
+  it('links to Assistants and Compare from the footer', async () => {
+    const onClose = vi.fn()
+    render(<HistoryDrawer open onClose={onClose} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Compare' }))
+    expect(window.location.pathname).toBe('/compare')
+    fireEvent.click(screen.getByRole('button', { name: 'Assistants' }))
+    expect(window.location.pathname).toBe('/assistants')
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
   it('pins a chat from the actions sheet', async () => {
     await seed()
     render(<HistoryDrawer open onClose={() => {}} />)

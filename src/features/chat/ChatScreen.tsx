@@ -2,15 +2,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Redirect, useLocation } from 'wouter'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Screen, toast } from '@/components/ui'
+import { getAssistant } from '@/lib/assistants'
 import { useModels } from '@/lib/catalog'
 import { db, messagesFor } from '@/lib/db'
 import { rememberFromMessage } from '@/lib/memory'
 import { useSettings } from '@/lib/settings'
-import type { Attachment, Message, ModelInfo } from '@/lib/types'
+import type { Assistant, Attachment, Message, ModelInfo } from '@/lib/types'
+import { AssistantPicker } from '@/features/assistants/AssistantPicker'
 import { HistoryDrawer } from '@/features/history/HistoryDrawer'
 import { ModelPickerSheet } from '@/features/models/ModelPickerSheet'
-import { editAndResend, hasActiveRun, regenerate, sendMessage, stopReply } from './chatController'
-import { useIsStreaming } from './chatStore'
+import { continueReply, editAndResend, hasActiveRun, regenerate, sendMessage, stopReply } from './chatController'
+import { adoptNewChat, useIsStreaming } from './chatStore'
 import { ChatSettingsSheet, type ChatPrefs } from './components/ChatSettingsSheet'
 import { ChatTopBar } from './components/ChatTopBar'
 import { Composer, type ComposerHandle } from './components/Composer'
@@ -24,7 +26,7 @@ import { useKeyboardViewport } from './hooks/useKeyboardViewport'
 import { useOnline } from './hooks/useOnline'
 import type { MessageActions, ViewerImage } from './messageActions'
 import { chatTotals } from './messageUtils'
-import { pickDefaultModelKey, providerName, providerOfKey, shortModelName } from './modelSelection'
+import { effortOptions, pickDefaultModelKey, providerName, providerOfKey, shortModelName } from './modelSelection'
 
 export interface ChatScreenProps {
   /** undefined = new chat (route "/"); the conversation row is created on first send */
@@ -32,23 +34,31 @@ export interface ChatScreenProps {
 }
 
 const NO_MESSAGES: Message[] = []
+const NEW_CHAT_PREFS: ChatPrefs = { memoryEnabled: true }
 
 export function ChatScreen({ conversationId }: ChatScreenProps) {
   const [, navigate] = useLocation()
   const settings = useSettings()
   const { models, loading: modelsLoading } = useModels()
-  /** undefined = loading, null = new chat / not found */
-  const conversation = useLiveQuery(
-    async () => (conversationId ? ((await db.conversations.get(conversationId)) ?? null) : null),
+  // Tagged with its id: this screen stays mounted when its new chat is created, and a stale `null` would redirect.
+  const loaded = useLiveQuery(
+    async () => ({ id: conversationId, row: conversationId ? ((await db.conversations.get(conversationId)) ?? null) : null }),
     [conversationId],
   )
+  /** undefined = loading, null = new chat / not found */
+  const conversation = loaded && loaded.id === conversationId ? loaded.row : undefined
   const messages = useLiveQuery(
     () => (conversationId ? messagesFor(conversationId) : Promise.resolve(NO_MESSAGES)),
     [conversationId],
   )
 
-  const [newChatPrefs, setNewChatPrefs] = useState<ChatPrefs>({ memoryEnabled: true })
+  const [newChatPrefs, setNewChatPrefs] = useState<ChatPrefs>(NEW_CHAT_PREFS)
   const [pickedKey, setPickedKey] = useState<string>()
+  const [pendingAssistantId, setPendingAssistantId] = useState<string>()
+  /** pickedKey was set by an assistant (so picking another one may reset it) */
+  const [modelFromAssistant, setModelFromAssistant] = useState(false)
+  /** chat created by this screen's first send */
+  const [createdId, setCreatedId] = useState<string>()
   const [historyOpen, setHistoryOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -62,26 +72,38 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const composerRef = useRef<ComposerHandle>(null)
   const { atBottom, scrollToBottom } = useAutoScroll(scrollRef, contentRef)
 
+  /** new chat, or the one it just created while its row is still loading: keep showing the pre-send choices */
+  const pending = !conversationId || (conversationId === createdId && conversation === undefined)
+  const loadingChat = !!conversationId && conversation === undefined && !pending
+
   const modelMap = useMemo(() => new Map(models.map((m) => [m.key, m])), [models])
-  const modelKey = conversationId
-    ? conversation?.modelKey
-    : (pickedKey ?? (settings ? pickDefaultModelKey(settings, models) : undefined))
+  const modelKey = pending ? (pickedKey ?? (settings ? pickDefaultModelKey(settings, models) : undefined)) : conversation?.modelKey
   const model = modelKey ? modelMap.get(modelKey) : undefined
   const provider = model?.provider ?? providerOfKey(modelKey)
   const hasKey = !!(provider && settings?.keys[provider])
   const modelName = modelKey ? shortModelName(model, modelKey) : modelsLoading ? 'Loading…' : 'Choose a model'
 
   let issue: SetupIssue | null = null
-  if (settings && !(conversationId && conversation === undefined)) {
+  if (settings && !loadingChat) {
     if (modelKey && !hasKey) issue = { kind: 'missing-key', providerName: providerName(provider), modelName }
     else if (!model) issue = modelsLoading ? { kind: 'loading' } : models.length === 0 ? { kind: 'no-models' } : { kind: 'model-gone', modelName }
   }
   const canChat = !!model && hasKey && !issue
 
   const prefs: ChatPrefs = conversation
-    ? { systemPrompt: conversation.systemPrompt, reasoningEffort: conversation.reasoningEffort, memoryEnabled: conversation.memoryEnabled }
+    ? {
+        systemPrompt: conversation.systemPrompt,
+        reasoningEffort: conversation.reasoningEffort,
+        memoryEnabled: conversation.memoryEnabled,
+        webSearch: conversation.webSearch,
+      }
     : newChatPrefs
-  const canRemember = !!settings?.memoryEnabled && prefs.memoryEnabled
+  const canRemember = !!settings?.memoryEnabled && !loadingChat && prefs.memoryEnabled
+
+  const assistantId = pending ? pendingAssistantId : conversation?.assistantId
+  const assistantRow = useLiveQuery(() => (assistantId ? getAssistant(assistantId) : undefined), [assistantId])
+  const assistant = assistantRow && assistantRow.id === assistantId ? assistantRow : undefined
+  const subtitle = [assistant && `${assistant.emoji} ${assistant.name}`, provider && providerName(provider)].filter(Boolean).join(' · ')
 
   const list = messages ?? NO_MESSAGES
   const kindsKey = useMemo(() => {
@@ -92,16 +114,19 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const historyKinds = useMemo(() => (kindsKey ? (kindsKey.split(',') as Attachment['kind'][]) : []), [kindsKey])
   const totals = useMemo(() => chatTotals(list), [list])
 
-  const latest = useRef({ model, canChat, online, prefs })
+  const latest = useRef({ model, canChat, online, prefs, pendingAssistantId, modelFromAssistant, modelMap, settings })
   useLayoutEffect(() => {
-    latest.current = { model, canChat, online, prefs }
+    latest.current = { model, canChat, online, prefs, pendingAssistantId, modelFromAssistant, modelMap, settings }
   })
 
-  // Replies interrupted by a reload stay 'streaming' in Dexie; mark them stopped.
+  // Replies cut off by a reload stay 'streaming' in Dexie; mark them stopped (and continuable when they have text).
   useEffect(() => {
     if (!conversationId || !messages || hasActiveRun(conversationId)) return
     const stale = messages.filter((m) => m.status === 'streaming')
-    if (stale.length) void db.messages.bulkUpdate(stale.map((m) => ({ key: m.id, changes: { status: 'stopped' as const } })))
+    if (!stale.length) return
+    void db.messages.bulkUpdate(
+      stale.map((m) => ({ key: m.id, changes: { status: 'stopped' as const, ...(m.content.trim() ? { interrupted: true } : {}) } })),
+    )
   }, [conversationId, messages])
 
   const actions = useMemo<MessageActions>(() => {
@@ -118,6 +143,12 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
         if (!m || !conversationId) return
         scrollToBottom(false)
         regenerate(conversationId, m).catch(() => toast("Couldn't regenerate", { kind: 'error' }))
+      },
+      continueReply(messageId) {
+        const m = readyModel()
+        if (!m || !conversationId) return
+        scrollToBottom(false)
+        continueReply(conversationId, messageId, m).catch(() => toast("Couldn't continue the reply", { kind: 'error' }))
       },
       editAndResend(messageId, text) {
         const m = readyModel()
@@ -139,17 +170,23 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
 
   const handleSend = useCallback(
     (text: string, attachments: Attachment[]) => {
-      const { model, canChat, prefs } = latest.current
+      const { model, canChat, prefs, pendingAssistantId } = latest.current
       if (!model || !canChat) return
+      const refocus = !!composerRef.current?.hasFocus()
       scrollToBottom(false)
       sendMessage({
         conversationId,
         model,
         text,
         attachments,
-        newChat: conversationId ? undefined : prefs,
+        newChat: conversationId ? undefined : { ...prefs, ...(pendingAssistantId ? { assistantId: pendingAssistantId } : {}) },
         onCreated: (id) => {
-          if (window.location.pathname === '/') navigate(`/c/${id}`, { replace: true })
+          if (window.location.pathname !== '/') return
+          // Same React key for "/c/:id" as for "/": no remount, so the keyboard stays up.
+          adoptNewChat(id)
+          setCreatedId(id)
+          navigate(`/c/${id}`, { replace: true })
+          if (refocus) requestAnimationFrame(() => composerRef.current?.focus())
         },
       }).catch(() => {
         toast("Couldn't send your message", { kind: 'error' })
@@ -171,14 +208,39 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
     [conversationId],
   )
 
+  const setWebSearch = useCallback((enabled: boolean) => updatePrefs({ webSearch: enabled }), [updatePrefs])
+
   const selectModel = useCallback(
     (m: ModelInfo) => {
       setPickerOpen(false)
       if (conversationId) void db.conversations.update(conversationId, { modelKey: m.key })
-      else setPickedKey(m.key)
+      else {
+        setPickedKey(m.key)
+        setModelFromAssistant(false)
+      }
     },
     [conversationId],
   )
+
+  /** Applies an assistant (or plain chat) to the not-yet-created chat. */
+  const pickAssistant = useCallback((a: Assistant | undefined) => {
+    const { modelFromAssistant, modelMap, settings } = latest.current
+    setPendingAssistantId(a?.id)
+    setNewChatPrefs((p) => ({
+      reasoningEffort: p.reasoningEffort,
+      memoryEnabled: a ? a.memoryEnabled : true,
+      ...(a?.instructions.trim() ? { systemPrompt: a.instructions } : {}),
+      ...(a?.webSearch ? { webSearch: true } : {}),
+    }))
+    const preferred = a?.modelKey ? modelMap.get(a.modelKey) : undefined
+    if (preferred && settings?.keys[preferred.provider]) {
+      setPickedKey(preferred.key)
+      setModelFromAssistant(true)
+    } else if (modelFromAssistant) {
+      setPickedKey(undefined)
+      setModelFromAssistant(false)
+    }
+  }, [])
 
   const closeHistory = useCallback(() => setHistoryOpen(false), [])
   const closePicker = useCallback(() => setPickerOpen(false), [])
@@ -196,8 +258,8 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   return (
     <Screen className="h-[var(--chat-vh,100dvh)]!">
       <ChatTopBar
-        modelName={conversationId && conversation === undefined ? '' : modelName}
-        subtitle={provider ? providerName(provider) : undefined}
+        modelName={loadingChat ? '' : modelName}
+        subtitle={subtitle || undefined}
         incognito={!prefs.memoryEnabled}
         onOpenHistory={() => setHistoryOpen(true)}
         onOpenModelPicker={openPicker}
@@ -213,6 +275,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
                 modelName={model ? modelName : undefined}
                 imageModel={model?.kind === 'image'}
                 onSuggestion={(prompt) => composerRef.current?.setText(prompt)}
+                picker={pending ? <AssistantPicker selectedId={pendingAssistantId} onSelect={pickAssistant} /> : undefined}
               >
                 {setupCard || undefined}
               </EmptyState>
@@ -237,6 +300,8 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
         online={online}
         disabled={!!issue && issue.kind !== 'loading'}
         keyboardOpen={keyboardOpen}
+        webSearch={!!prefs.webSearch}
+        onWebSearchChange={setWebSearch}
         onSend={handleSend}
         onStop={handleStop}
       />
@@ -249,8 +314,10 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
         prefs={prefs}
         onChange={updatePrefs}
         supportsReasoning={!!model?.supportsReasoning}
+        efforts={effortOptions(model)}
         globalMemoryEnabled={settings?.memoryEnabled ?? true}
         totals={totals}
+        conversationId={conversationId}
       />
       <ImageViewer image={viewerImage} onClose={closeViewer} />
     </Screen>

@@ -193,16 +193,19 @@ describe('streamChat: OpenAI Responses', () => {
 describe('streamChat: xAI', () => {
   const m = model({ provider: 'xai', id: 'grok-4.3', supportsReasoning: true, pricing: { inputPerMTok: 1.25, outputPerMTok: 2.5 } })
 
-  it('streams reasoning_content and uses cost_in_usd_ticks', async () => {
+  it('streams through /v1/responses with reasoning text and cost_in_usd_ticks', async () => {
     const calls = mockFetch(() =>
       sseResponse(
         sseData([
-          { choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: 'Hmm. ' } }] },
-          { choices: [{ index: 0, delta: { content: '303' } }] },
-          { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] },
+          { type: 'response.created', response: { id: 'r1', status: 'in_progress' } },
+          { type: 'response.reasoning_text.delta', item_id: 'rs_1', content_index: 0, delta: 'Hmm. ' },
+          { type: 'response.output_text.delta', item_id: 'msg_1', delta: '303' },
           {
-            choices: [],
-            usage: { prompt_tokens: 32, completion_tokens: 9, total_tokens: 151, completion_tokens_details: { reasoning_tokens: 110 }, cost_in_usd_ticks: 25_000_000 },
+            type: 'response.completed',
+            response: {
+              status: 'completed',
+              usage: { input_tokens: 32, output_tokens: 9, total_tokens: 151, output_tokens_details: { reasoning_tokens: 110 }, cost_in_usd_ticks: 25_000_000 },
+            },
           },
         ]).map((s) => s.replace(/\n\n/g, '\r\n\r\n')),
       ),
@@ -211,23 +214,53 @@ describe('streamChat: xAI', () => {
     const result = await streamChat({ model: m, apiKey: 'xai-k', reasoningEffort: 'high', messages: [{ role: 'user', content: '101*3?' }] }, cb)
     expect(out).toMatchObject({ text: '303', reasoning: 'Hmm. ' })
     expect(result).toEqual({ finishReason: 'stop', usage: { inputTokens: 32, outputTokens: 119, reasoningTokens: 110, costUsd: 0.0025 } })
-    expect(calls[0]?.url).toBe('https://api.x.ai/v1/chat/completions')
-    expect(calls[0]?.body).toMatchObject({ stream_options: { include_usage: true }, reasoning_effort: 'high' })
+    expect(calls[0]?.url).toBe('https://api.x.ai/v1/responses')
+    expect(calls[0]?.body).toMatchObject({ stream: true, store: false, reasoning: { effort: 'high' } })
+    expect(calls[0]?.body?.tools).toBeUndefined()
   })
 
-  it('retries without reasoning_effort when the model rejects it', async () => {
+  it('retries without the reasoning effort when the model rejects it', async () => {
     const calls = mockFetch((_url, init) => {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>
-      if (body.reasoning_effort) {
+      if (body.reasoning) {
         return jsonResponse({ code: 'Client specified an invalid argument', error: 'Model grok-4 does not support parameter reasoningEffort.' }, 400)
       }
-      return sseResponse(sseData([{ choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] }]))
+      return sseResponse(sseData([{ type: 'response.output_text.delta', delta: 'ok' }, { type: 'response.completed', response: {} }]))
     })
     const { out, cb } = collector()
     await streamChat({ model: m, apiKey: 'xai-k', reasoningEffort: 'low', messages: [{ role: 'user', content: 'x' }] }, cb)
     expect(out.text).toBe('ok')
     expect(calls).toHaveLength(2)
-    expect(calls[1]?.body?.reasoning_effort).toBeUndefined()
+    expect(calls[1]?.body?.reasoning).toBeUndefined()
+  })
+
+  it('serves Responses-only models such as grok-4.20-multi-agent', async () => {
+    const calls = mockFetch(() => sseResponse(sseData([{ type: 'response.output_text.delta', delta: 'Agents agree.' }, { type: 'response.completed', response: {} }])))
+    const agents = model({ provider: 'xai', id: 'grok-4.20-multi-agent-0309', supportsReasoning: true })
+    const { out, cb } = collector()
+    await streamChat({ model: agents, apiKey: 'xai-k', maxOutputTokens: 300, reasoningEffort: 'high', messages: [{ role: 'user', content: 'x' }] }, cb)
+    expect(out.text).toBe('Agents agree.')
+    expect(calls.map((c) => c.url)).toEqual(['https://api.x.ai/v1/responses'])
+    expect(calls[0]?.body).toMatchObject({ model: 'grok-4.20-multi-agent-0309', reasoning: { effort: 'high' } })
+    expect(calls[0]?.body?.max_output_tokens).toBeUndefined()
+  })
+
+  it('maps mid-stream xAI errors', async () => {
+    mockFetch(() =>
+      sseResponse(
+        sseData(
+          [
+            { type: 'response.output_text.delta', delta: 'Hel' },
+            { type: 'error', status: 429, error: { code: 'rate_limit_exceeded', message: 'Too many requests' } },
+          ],
+          false,
+        ),
+      ),
+    )
+    const { out, cb } = collector()
+    const err = await streamChat({ model: m, apiKey: 'xai-k', messages: [{ role: 'user', content: 'x' }] }, cb).catch((e: unknown) => e)
+    expect(out.text).toBe('Hel')
+    expect(err).toMatchObject({ code: 'rate_limited', provider: 'xai', status: 429 })
   })
 })
 

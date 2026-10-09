@@ -2,12 +2,14 @@ import { useLocation } from 'wouter'
 import { ChevronLeft } from 'lucide-react'
 import { IconButton, Screen, ScreenBody, TopBar } from '@/components/ui'
 import { useSettings } from '@/lib/settings'
+import { LockSettingsSection } from '@/features/lock/LockSettingsSection'
 import { AboutSection } from './AboutSection'
 import { AppearanceSection } from './AppearanceSection'
 import { DataSection } from './DataSection'
 import { KeysSection } from './KeysSection'
 import { MemorySection } from './MemorySection'
 import { ModelsSection } from './ModelsSection'
+import { MoreSection } from './MoreSection'
 
 export function SettingsScreen() {
   const [, navigate] = useLocation()
@@ -25,7 +27,9 @@ export function SettingsScreen() {
             <KeysSection settings={settings} />
             <ModelsSection settings={settings} />
             <MemorySection settings={settings} />
+            <LockSettingsSection />
             <AppearanceSection settings={settings} />
+            <MoreSection />
             <DataSection />
             <AboutSection />
             <div className="h-6" />

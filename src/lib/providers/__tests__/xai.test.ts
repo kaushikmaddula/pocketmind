@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { finalizeModel } from '../listing'
-import { buildXaiChatBody, buildXaiImageBody, listXaiDrafts, validateXaiKey, xaiImagePrice, xaiPerMTok } from '../xai'
+import { buildXaiImageBody, buildXaiResponsesBody, listXaiDrafts, validateXaiKey, xaiImagePrice, xaiPerMTok } from '../xai'
 import { jsonResponse, mockFetch, model } from './helpers'
 
 afterEach(() => {
@@ -107,10 +107,10 @@ describe('listXaiDrafts', () => {
   })
 })
 
-describe('buildXaiChatBody', () => {
-  it('requests usage, effort and completion cap', async () => {
-    const m = model({ provider: 'xai', id: 'grok-4.3', supportsReasoning: true })
-    const body = await buildXaiChatBody({
+describe('buildXaiResponsesBody', () => {
+  it('requests effort and output cap, without tools when search is off', async () => {
+    const m = model({ provider: 'xai', id: 'grok-4.3', supportsReasoning: true, supportsWebSearch: true })
+    const body = await buildXaiResponsesBody({
       model: m,
       apiKey: 'k',
       reasoningEffort: 'medium',
@@ -124,14 +124,21 @@ describe('buildXaiChatBody', () => {
     expect(body).toEqual({
       model: 'grok-4.3',
       stream: true,
-      stream_options: { include_usage: true },
-      reasoning_effort: 'medium',
-      max_completion_tokens: 1000,
-      messages: [
+      store: false,
+      reasoning: { effort: 'medium' },
+      max_output_tokens: 1000,
+      input: [
         { role: 'system', content: 'sys' },
         { role: 'user', content: 'hi' },
       ],
     })
+  })
+
+  it('sends temperature only to non-reasoning models', async () => {
+    const m = model({ provider: 'xai', id: 'grok-4.20-0309-non-reasoning' })
+    const body = await buildXaiResponsesBody({ model: m, apiKey: 'k', temperature: 0.2, reasoningEffort: 'high', messages: [{ role: 'user', content: 'hi' }] })
+    expect(body).toMatchObject({ temperature: 0.2 })
+    expect(body.reasoning).toBeUndefined()
   })
 
   it('builds the images body', () => {

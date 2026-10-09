@@ -1,15 +1,19 @@
 import { withCost } from '@/lib/cost'
-import type { ModelInfo, Modality, Usage } from '@/lib/types'
-import { userContentParts, type ContentPart } from './content'
+import type { ModelInfo, Modality, ReasoningEffort, Usage } from '@/lib/types'
+import { userContentParts } from './content'
 import { completeDraft, prettifyModelId, type DraftModel } from './drafts'
 import { base64ToBlob } from './encoding'
-import { ProviderError, parseErrorBody, providerError, type ErrorInfo } from './errors'
+import { ProviderError, type ErrorInfo } from './errors'
 import { fnv1a } from './hash'
-import { authHeaders, jsonHeaders, readError, requestJson, send, streamEvents } from './http'
+import { authHeaders, jsonHeaders, requestJson } from './http'
+import { streamResponsesApi, toResponsesPart, type ResponsesContent } from './responses'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
-import { isObj, num, parseJson, reasoningEffortFor, str, type Json } from './util'
+import { isObj, num, reasoningEffortFor, type Json } from './util'
 
 export const OPENAI_BASE = 'https://api.openai.com/v1'
+
+/** Responses `web_search` tool: $10 per 1k search calls; search content tokens are billed as input. */
+export const OPENAI_WEB_SEARCH_CALL_USD = 0.01
 
 const NOT_CHAT = /embedding|tts|whisper|transcribe|audio|realtime|moderation|search|instruct|davinci|babbage|image|dall-e|computer-use|deep-research/
 
@@ -56,6 +60,24 @@ export function openAIReasoningHeuristic(id: string): boolean {
   return gptMajor(l) >= 5 && !/-chat/.test(l)
 }
 
+/**
+ * Models whose docs list the Responses `web_search` tool: GPT-4o / 4o-mini, GPT-4.1 / 4.1-mini,
+ * o3, o3-pro, o4-mini, gpt-oss and every GPT-5+ model. Not 4.1-nano, o1, o3-mini, chatgpt-4o, GPT-4/3.5.
+ */
+export function openAIWebSearchHeuristic(id: string): boolean {
+  const l = stripSnapshot(id.toLowerCase())
+  if (/^(gpt-4o|gpt-4o-mini|gpt-4\.1|gpt-4\.1-mini|o3|o3-pro|o4-mini)$/.test(l)) return true
+  return /^gpt-oss/.test(l) || (/^gpt-/.test(l) && gptMajor(l) >= 5)
+}
+
+/** Documented effort subsets: GPT-5 Pro only takes `high`; later Pro models take `medium` and `high`. */
+export function openAIReasoningEfforts(id: string): Exclude<ReasoningEffort, 'default'>[] | undefined {
+  const l = stripSnapshot(id.toLowerCase())
+  if (l === 'gpt-5-pro') return ['high']
+  if (/^gpt-\d+(\.\d+)?-pro$/.test(l) && gptMajor(l) >= 5) return ['medium', 'high']
+  return undefined
+}
+
 export async function listOpenAIDrafts(apiKey: string): Promise<DraftModel[]> {
   const res = await requestJson<{ data?: unknown }>('openai', `${OPENAI_BASE}/models`, { headers: authHeaders(apiKey) })
   const created = new Map<string, number | undefined>()
@@ -90,25 +112,15 @@ export function finalizeOpenAIDraft(d: DraftModel): ModelInfo {
       outputModalities: ['text'],
       supportsReasoning: !image && openAIReasoningHeuristic(d.id),
       supportsTools: !image && !/^chatgpt-/.test(d.id),
+      supportsWebSearch: !image && openAIWebSearchHeuristic(d.id),
+      reasoningEfforts: image ? undefined : openAIReasoningEfforts(d.id),
     },
   )
 }
 
-type ResponsesContent =
-  | { type: 'input_text'; text: string }
-  | { type: 'input_image'; image_url: string }
-  | { type: 'input_file'; filename: string; file_data: string }
-  | { type: 'output_text'; text: string }
-
 interface ResponsesInputItem {
   role: 'user' | 'assistant'
   content: ResponsesContent[]
-}
-
-function toResponsesPart(part: ContentPart): ResponsesContent {
-  if (part.type === 'text') return { type: 'input_text', text: part.text }
-  if (part.type === 'image') return { type: 'input_image', image_url: part.dataUrl }
-  return { type: 'input_file', filename: part.name, file_data: part.dataUrl }
 }
 
 export async function buildOpenAIResponsesBody(req: ChatRequest, opts: { summary?: boolean } = {}): Promise<Json> {
@@ -140,6 +152,7 @@ export async function buildOpenAIResponsesBody(req: ChatRequest, opts: { summary
     body.temperature = req.temperature
   }
   if (req.maxOutputTokens) body.max_output_tokens = Math.max(16, req.maxOutputTokens)
+  if (req.webSearch && model.supportsWebSearch) body.tools = [{ type: 'web_search' }]
   return body
 }
 
@@ -162,88 +175,26 @@ class SummaryRejected extends Error {
 /** `key` (org not verified) or `key:model` fingerprints that rejected reasoning summaries this session. */
 const noSummary = new Set<string>()
 
-export function parseResponsesUsage(raw: unknown): Usage | undefined {
-  if (!isObj(raw)) return undefined
-  const usage: Usage = {}
-  const input = num(raw.input_tokens)
-  const output = num(raw.output_tokens)
-  const details = isObj(raw.output_tokens_details) ? raw.output_tokens_details : {}
-  const reasoning = num(details.reasoning_tokens)
-  if (input !== undefined) usage.inputTokens = input
-  if (output !== undefined) usage.outputTokens = output
-  if (reasoning) usage.reasoningTokens = reasoning
-  return usage
-}
-
-function streamErrorInfo(data: Json): ErrorInfo {
-  if (isObj(data.error)) return parseErrorBody(data)
-  return { message: str(data.message), code: str(data.code), param: str(data.param) }
-}
-
 async function streamResponses(
   req: ChatRequest,
   cb: StreamCallbacks,
   summary: boolean,
   emitted: { any: boolean },
 ): Promise<ChatResult> {
-  const body = await buildOpenAIResponsesBody(req, { summary })
-  const res = await send('openai', `${OPENAI_BASE}/responses`, {
-    method: 'POST',
-    headers: jsonHeaders(req.apiKey),
-    body: JSON.stringify(body),
-    signal: req.signal,
-  })
-  if (!res.ok) {
-    const { error, info } = await readError('openai', res)
-    if (summary && isSummaryRejection(res.status, info)) throw new SummaryRejected(info)
-    throw error
-  }
-  let usage: Usage | undefined
-  let finishReason: string | undefined
-  let lastReasoningPart: string | undefined
-  for await (const event of streamEvents('openai', res, req.signal)) {
-    if (event.data === '[DONE]') break
-    const data = parseJson(event.data)
-    if (!isObj(data)) continue
-    const type = str(data.type) ?? event.event
-    if (type === 'response.output_text.delta' || type === 'response.refusal.delta') {
-      const delta = str(data.delta)
-      if (delta) {
-        emitted.any = true
-        cb.onText(delta)
-      }
-    } else if (type === 'response.reasoning_summary_text.delta' || type === 'response.reasoning_text.delta') {
-      const delta = str(data.delta)
-      if (!delta) continue
-      const part = `${String(data.item_id)}:${String(data.summary_index ?? data.content_index ?? 0)}`
-      const sep = lastReasoningPart !== undefined && part !== lastReasoningPart ? '\n\n' : ''
-      lastReasoningPart = part
-      emitted.any = true
-      cb.onReasoning?.(sep + delta)
-    } else if (type === 'response.completed' || type === 'response.incomplete') {
-      const response = isObj(data.response) ? data.response : {}
-      usage = parseResponsesUsage(response.usage)
-      if (type === 'response.completed') {
-        finishReason = 'stop'
-      } else {
-        const reason = isObj(response.incomplete_details) ? str(response.incomplete_details.reason) : undefined
-        finishReason = reason === 'max_output_tokens' ? 'length' : (reason ?? 'incomplete')
-      }
-      break
-    } else if (type === 'response.failed') {
-      const response = isObj(data.response) ? data.response : {}
-      throw providerError('openai', parseErrorBody({ error: isObj(response.error) ? response.error : {} }))
-    } else if (type === 'error') {
-      const info = streamErrorInfo(data)
-      if (summary && !emitted.any && isSummaryRejection(undefined, info)) throw new SummaryRejected(info)
-      throw providerError('openai', info)
-    }
-  }
-  if (req.signal?.aborted) throw new ProviderError('openai', 'aborted', 'Stopped')
-  const result: ChatResult = {}
-  if (finishReason) result.finishReason = finishReason
-  if (usage) result.usage = withCost(req.model, usage)
-  return result
+  return streamResponsesApi(
+    {
+      provider: 'openai',
+      url: `${OPENAI_BASE}/responses`,
+      headers: jsonHeaders(req.apiKey),
+      body: await buildOpenAIResponsesBody(req, { summary }),
+      model: req.model,
+      signal: req.signal,
+      searchCallUsd: OPENAI_WEB_SEARCH_CALL_USD,
+      mapError: (info, status, any) => (summary && !any && isSummaryRejection(status, info) ? new SummaryRejected(info) : undefined),
+    },
+    cb,
+    emitted,
+  )
 }
 
 export async function streamOpenAI(req: ChatRequest, cb: StreamCallbacks): Promise<ChatResult> {

@@ -25,14 +25,19 @@ export function computeCost(
   return round(((input ?? 0) * (pricing.inputPerMTok ?? 0) + (output ?? 0) * (pricing.outputPerMTok ?? 0)) / 1e6)
 }
 
-/** Fills `costUsd`: provider-reported cost wins, otherwise computed from list pricing. */
+/**
+ * Fills `costUsd`: provider-reported cost wins, otherwise computed from list pricing plus
+ * `feesUsd` (per-call tool fees such as web search, which token pricing doesn't cover).
+ */
 export function withCost(
   model: Pick<ModelInfo, 'pricing' | 'free'>,
   usage: Usage,
   providerCostUsd?: number,
   imageCount = 0,
+  feesUsd = 0,
 ): Usage {
-  const costUsd = providerCostUsd ?? computeCost(model, usage, imageCount)
+  const computed = computeCost(model, usage, imageCount)
+  const costUsd = providerCostUsd ?? (computed === undefined ? undefined : round(computed + feesUsd))
   return costUsd === undefined ? usage : { ...usage, costUsd }
 }
 

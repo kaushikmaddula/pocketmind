@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'wouter'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Brain, Ellipsis, MessageSquare, Search, Settings, SquarePen } from 'lucide-react'
+import { Bot, Brain, Columns3, Ellipsis, MessageSquare, Search, Settings, SquarePen } from 'lucide-react'
 import { Button, IconButton, Sheet, TextField } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { db } from '@/lib/db'
@@ -43,7 +43,7 @@ function useStableCallback(fn: () => void): () => void {
   return useCallback(() => ref.current(), [])
 }
 
-/** Left slide-over: New chat, search, conversation list (pinned / today / yesterday / 7 days / older), links to Memory + Settings. */
+/** Left slide-over: New chat, search, conversation list (pinned / today / yesterday / 7 days / older), links to Memory, Assistants, Compare + Settings. */
 export function HistoryDrawer({ open, onClose, activeId }: HistoryDrawerProps) {
   const [, navigate] = useLocation()
   const close = useStableCallback(onClose)
@@ -145,13 +145,15 @@ export function HistoryDrawer({ open, onClose, activeId }: HistoryDrawerProps) {
           </div>
         }
         footer={
-          <div className="-my-1 flex flex-col">
+          <div className="-my-1 grid grid-cols-2 gap-x-1">
             <FooterLink
               icon={<Brain className="size-5" />}
               label="Memory"
               detail={memoryCount ? String(memoryCount) : undefined}
               onClick={() => go('/memory')}
             />
+            <FooterLink icon={<Bot className="size-5" />} label="Assistants" onClick={() => go('/assistants')} />
+            <FooterLink icon={<Columns3 className="size-5" />} label="Compare" onClick={() => go('/compare')} />
             <FooterLink icon={<Settings className="size-5" />} label="Settings" onClick={() => go('/settings')} />
           </div>
         }
@@ -198,11 +200,11 @@ function FooterLink({ icon, label, detail, onClick }: { icon: ReactNode; label: 
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-11 w-full items-center gap-3 rounded-xl px-2 text-left text-[15px] transition-colors hover:bg-surface-2/60 active:bg-surface-2"
+      className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-xl px-2 text-left text-[15px] transition-colors hover:bg-surface-2/60 active:bg-surface-2"
     >
-      <span className="text-muted">{icon}</span>
-      <span className="flex-1">{label}</span>
-      {detail && <span className="text-sm text-muted">{detail}</span>}
+      <span className="shrink-0 text-muted">{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {detail && <span className="shrink-0 text-sm text-muted">{detail}</span>}
     </button>
   )
 }

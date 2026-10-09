@@ -1,5 +1,6 @@
 import { withCost } from '@/lib/cost'
 import type { ModelInfo, ProviderId, Usage } from '@/lib/types'
+import { CitationList } from './citations'
 import { onlyText, userContentParts, type ContentPart } from './content'
 import { dataUrlToBlob } from './encoding'
 import { ProviderError, parseErrorBody, providerError } from './errors'
@@ -83,6 +84,7 @@ interface StreamState {
   emitted: boolean
   images: number
   seenImages: Set<string>
+  citations: CitationList
 }
 
 async function emitImages(list: unknown, state: StreamState, cb: StreamCallbacks): Promise<void> {
@@ -128,6 +130,10 @@ async function handleChunk(provider: ProviderId, chunk: Json, state: StreamState
     }
     await emitImages(delta.images, state, cb)
   }
+  // OpenRouter streams `url_citation` annotations on the delta; some upstreams send a top-level `citations` list.
+  const annotated = state.citations.addAnnotations(delta?.annotations)
+  const listed = state.citations.addSources(chunk.citations)
+  if (annotated || listed) cb.onCitations?.(state.citations.list)
   const finish = choice ? str(choice.finish_reason) : undefined
   if (finish) state.finishReason = finish
   const usage = parseCompatUsage(chunk.usage)
@@ -152,7 +158,7 @@ export async function streamChatCompletions(opts: CompatStreamOptions, cb: Strea
     body: JSON.stringify(opts.body),
     signal,
   })
-  const state: StreamState = { emitted: false, images: 0, seenImages: new Set() }
+  const state: StreamState = { emitted: false, images: 0, seenImages: new Set(), citations: new CitationList() }
   for await (const event of streamEvents(provider, res, signal)) {
     if (event.data === '[DONE]') break
     const chunk = parseJson(event.data)

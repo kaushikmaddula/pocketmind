@@ -1,10 +1,11 @@
 import { withCost } from '@/lib/cost'
-import type { ModelInfo, ModelPricing, Usage } from '@/lib/types'
-import { streamChatCompletions, toCompatMessages } from './chatCompletions'
+import type { ModelInfo, ModelPricing, ReasoningEffort, Usage } from '@/lib/types'
+import { onlyText, userContentParts } from './content'
 import { completeDraft, prettifyModelId, type DraftModel } from './drafts'
 import { base64ToBlob } from './encoding'
 import { ProviderError } from './errors'
 import { authHeaders, jsonHeaders, requestJson } from './http'
+import { streamResponsesApi, toResponsesPart, type ResponsesContent } from './responses'
 import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
 import { isObj, num, reasoningEffortFor, roundNum, str, toModalities, type Json } from './util'
 
@@ -52,6 +53,19 @@ function isImageId(id: string): boolean {
   return /imagine|image/.test(id) && !/vision/.test(id)
 }
 
+const EFFORTS: Exclude<ReasoningEffort, 'default'>[] = ['low', 'medium', 'high']
+
+/** Only set when the model accepts a strict subset of low/medium/high. */
+function effortSubset(accepted: string[]): Exclude<ReasoningEffort, 'default'>[] | undefined {
+  const levels = EFFORTS.filter((e) => accepted.includes(e))
+  return levels.length < EFFORTS.length ? levels : undefined
+}
+
+/** Server-side tools (web_search) need an agentic Grok 4 model; Grok 3 and the coding models don't take them. */
+export function xaiWebSearchHeuristic(id: string): boolean {
+  return /^grok-4/.test(id.toLowerCase()) && !isImageId(id)
+}
+
 /** Normalizes one `/language-models` entry (optionally merged with its `/models` entry). */
 export function xaiChatDraft(raw: Json, basic?: Json): DraftModel | undefined {
   const id = str(raw.id)
@@ -60,7 +74,7 @@ export function xaiChatDraft(raw: Json, basic?: Json): DraftModel | undefined {
   if (output.length && !output.includes('text')) return undefined
   if (/video|embed|tts|voice/.test(id) || isImageId(id)) return undefined
   const draft: DraftModel = { key: `xai:${id}`, provider: 'xai', id, kind: 'chat', outputModalities: ['text'] }
-  // Direct xAI chat completions only take inline images; files need the Files/Responses API.
+  // Inline xAI requests only take images; documents need an uploaded file_id (Files API).
   const input = toModalities(raw.input_modalities ?? basic?.input_modalities).filter((m) => m === 'text' || m === 'image')
   if (input.length) draft.inputModalities = input.includes('text') ? input : ['text', ...input]
   const pricing = chatPricing(raw) ?? (basic ? chatPricing(basic) : undefined)
@@ -72,6 +86,8 @@ export function xaiChatDraft(raw: Json, basic?: Json): DraftModel | undefined {
   const accepted = efforts(raw) ?? efforts(basic)
   if (/non-reasoning/.test(id)) draft.supportsReasoning = false
   else if (accepted !== undefined) draft.supportsReasoning = accepted.length > 0
+  const subset = accepted?.length ? effortSubset(accepted) : undefined
+  if (subset && draft.supportsReasoning !== false) draft.reasoningEfforts = subset
   const aliases = [raw.aliases, basic?.aliases].flatMap((a) => (Array.isArray(a) ? a : [])).filter((a): a is string => typeof a === 'string')
   if (aliases.length) draft.aliases = [...new Set(aliases)]
   return draft
@@ -138,29 +154,44 @@ export function finalizeXaiDraft(d: DraftModel): ModelInfo {
     outputModalities: image ? ['image'] : ['text'],
     supportsReasoning: !image && /reasoning|grok-3-mini/.test(d.id) && !/non-reasoning/.test(d.id),
     supportsTools: !image,
+    supportsWebSearch: !image && xaiWebSearchHeuristic(d.id),
   })
 }
 
-export async function buildXaiChatBody(req: ChatRequest): Promise<Json> {
+type XaiInputItem =
+  | { role: 'system' | 'assistant'; content: string }
+  | { role: 'user'; content: string | ResponsesContent[] }
+
+/**
+ * `/v1/responses` body. xAI's chat completions is legacy: no server-side tools (web_search) and
+ * some models (grok-4.20-multi-agent) aren't served there at all, so every xAI chat uses Responses.
+ */
+export async function buildXaiResponsesBody(req: ChatRequest): Promise<Json> {
   const { model } = req
-  const body: Json = {
-    model: model.id,
-    messages: await toCompatMessages(req.messages, model),
-    stream: true,
-    stream_options: { include_usage: true },
+  const input: XaiInputItem[] = []
+  for (const m of req.messages) {
+    if (m.role !== 'user') {
+      if (m.content.trim()) input.push({ role: m.role, content: m.content })
+      continue
+    }
+    const parts = await userContentParts(m, model)
+    input.push({ role: 'user', content: onlyText(parts) ?? parts.map(toResponsesPart) })
   }
+  const body: Json = { model: model.id, input, stream: true, store: false }
+  if (req.webSearch && model.supportsWebSearch) body.tools = [{ type: 'web_search' }]
   const effort = reasoningEffortFor(req)
-  if (effort) body.reasoning_effort = effort
+  if (effort) body.reasoning = { effort }
   if (req.temperature !== undefined && !model.supportsReasoning) body.temperature = req.temperature
-  if (req.maxOutputTokens) body.max_completion_tokens = req.maxOutputTokens
+  // The multi-agent variant rejects an output cap.
+  if (req.maxOutputTokens && !/multi-agent/.test(model.id)) body.max_output_tokens = req.maxOutputTokens
   return body
 }
 
 export async function streamXai(req: ChatRequest, cb: StreamCallbacks): Promise<ChatResult> {
-  const body = await buildXaiChatBody(req)
+  const body = await buildXaiResponsesBody(req)
   const run = () =>
-    streamChatCompletions(
-      { provider: 'xai', url: `${XAI_BASE}/chat/completions`, headers: jsonHeaders(req.apiKey), body, model: req.model, signal: req.signal },
+    streamResponsesApi(
+      { provider: 'xai', url: `${XAI_BASE}/responses`, headers: jsonHeaders(req.apiKey), body, model: req.model, signal: req.signal },
       cb,
     )
   try {
@@ -168,8 +199,8 @@ export async function streamXai(req: ChatRequest, cb: StreamCallbacks): Promise<
   } catch (err) {
     // Not every Grok reasoning model accepts an effort; retry once without it.
     const rejected = err instanceof ProviderError && err.code === 'bad_request' && (err.status === 400 || err.status === 422)
-    if (!rejected || body.reasoning_effort === undefined || !/reasoning/i.test(err.message)) throw err
-    delete body.reasoning_effort
+    if (!rejected || body.reasoning === undefined || !/reasoning/i.test(err.message)) throw err
+    delete body.reasoning
     return run()
   }
 }

@@ -8,6 +8,7 @@ import { getSettings, touchRecentModel } from '@/lib/settings'
 import {
   NEW_CHAT_TITLE,
   type Attachment,
+  type Citation,
   type Conversation,
   type GeneratedImage,
   type Message,
@@ -16,8 +17,9 @@ import {
 } from '@/lib/types'
 import { clearLive, setLive, type LiveReply } from './chatStore'
 import { MISSING_KEY_CODE } from './errorCopy'
-import { withCost } from './modelSelection'
-import { buildRequestMessages } from './requestBuilder'
+import { mergeCitations, mergeUsage } from './messageUtils'
+import { effectiveEffort, withCost } from './modelSelection'
+import { buildContinuationMessages, buildRequestMessages } from './requestBuilder'
 
 const DB_FLUSH_MS = 250
 const LIVE_LINGER_MS = 1500
@@ -71,6 +73,9 @@ export interface NewChatOptions {
   systemPrompt?: string
   reasoningEffort?: ReasoningEffort
   memoryEnabled: boolean
+  webSearch?: boolean
+  /** Assistant the chat was started with */
+  assistantId?: string
 }
 
 export interface SendOptions {
@@ -121,6 +126,8 @@ export async function sendMessage(opts: SendOptions): Promise<StartedTurn | null
           updatedAt: now,
           ...(opts.newChat?.systemPrompt?.trim() ? { systemPrompt: opts.newChat.systemPrompt.trim() } : {}),
           ...(opts.newChat?.reasoningEffort ? { reasoningEffort: opts.newChat.reasoningEffort } : {}),
+          ...(opts.newChat?.webSearch ? { webSearch: true } : {}),
+          ...(opts.newChat?.assistantId ? { assistantId: opts.newChat.assistantId } : {}),
         }
         await db.conversations.add(conversation)
       } else {
@@ -193,21 +200,70 @@ export async function editAndResend(conversationId: string, messageId: string, t
   await streamReply(run, conversationId, assistant, model)
 }
 
-function startLive(conversationId: string, messageId: string): void {
-  setLive(conversationId, { messageId, content: '', reasoning: '', images: [], finished: false })
+/** Streams the rest of an interrupted reply into the same message. An empty one is regenerated instead. */
+export async function continueReply(conversationId: string, messageId: string, model: ModelInfo): Promise<void> {
+  const run = reserve(conversationId)
+  if (!run) return
+  let base: Message
+  try {
+    const partial = (await messagesFor(conversationId)).at(-1)
+    if (!partial || partial.id !== messageId || partial.role !== 'assistant') {
+      release(conversationId, run)
+      return
+    }
+    if (!partial.content.trim()) {
+      release(conversationId, run)
+      await regenerate(conversationId, model)
+      return
+    }
+    base = partial
+    await db.transaction('rw', db.conversations, db.messages, async () => {
+      await db.messages.update(messageId, { status: 'streaming', modelKey: model.key, error: undefined, errorCode: undefined })
+      await db.conversations.update(conversationId, { updatedAt: Date.now(), modelKey: model.key })
+    })
+  } catch (err) {
+    release(conversationId, run)
+    throw err
+  }
+  startLive(conversationId, base.id, base)
+  await streamReply(run, conversationId, base, model, base)
 }
 
-async function streamReply(run: Run, conversationId: string, assistant: Message, model: ModelInfo): Promise<void> {
+function startLive(conversationId: string, messageId: string, base?: Message): void {
+  setLive(conversationId, {
+    messageId,
+    content: base?.content ?? '',
+    reasoning: base?.reasoning ?? '',
+    images: base?.images ?? [],
+    citations: base?.citations ?? [],
+    finished: false,
+  })
+}
+
+/** `base` = the interrupted reply being continued: its text, images, sources and usage are kept and extended. */
+async function streamReply(run: Run, conversationId: string, assistant: Message, model: ModelInfo, base?: Message): Promise<void> {
   const id = assistant.id
-  let content = ''
-  let reasoning = ''
-  let images: GeneratedImage[] = []
+  const baseCitations = base?.citations ?? []
+  const baseImageCount = base?.images?.length ?? 0
+  let content = base?.content ?? ''
+  let reasoning = base?.reasoning ?? ''
+  let images: GeneratedImage[] = base?.images ?? []
+  let citations: Citation[] = baseCitations
   let imagesDirty = false
+  let citationsDirty = false
   let settled = false
   let frame: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  const snapshot = (finished: boolean): LiveReply => ({ messageId: id, content, reasoning, images, finished })
+  // iOS suspends a backgrounded PWA and kills its fetches; a failure after that is an interruption, not an error.
+  const hasDocument = typeof document !== 'undefined'
+  let wentHidden = hasDocument && document.visibilityState === 'hidden'
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') wentHidden = true
+  }
+  if (hasDocument) document.addEventListener('visibilitychange', onVisibility)
+
+  const snapshot = (finished: boolean): LiveReply => ({ messageId: id, content, reasoning, images, citations, finished })
 
   const pushUi = () => {
     frame = undefined
@@ -221,6 +277,10 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       changes.images = images
       imagesDirty = false
     }
+    if (citationsDirty) {
+      changes.citations = citations
+      citationsDirty = false
+    }
     void db.messages.update(id, changes)
   }
   const onDelta = () => {
@@ -232,6 +292,7 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
   const settle = async (changes: Partial<Message>): Promise<boolean> => {
     if (settled) return false
     settled = true
+    if (hasDocument) document.removeEventListener('visibilitychange', onVisibility)
     if (frame !== undefined) cancelFrame(frame)
     if (timer !== undefined) clearTimeout(timer)
     setLive(conversationId, snapshot(true))
@@ -240,6 +301,8 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
         content,
         reasoning: reasoning || undefined,
         images: images.length ? images : undefined,
+        citations: citations.length ? citations : undefined,
+        interrupted: undefined,
         ...changes,
       })
       return updated > 0
@@ -248,6 +311,8 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       setTimeout(() => clearLive(conversationId, id), LIVE_LINGER_MS)
     }
   }
+  /** Keeps the partial reply without an error banner and offers "Continue". */
+  const interrupt = () => settle({ status: 'stopped', interrupted: true })
 
   run.stop = () => {
     run.controller.abort()
@@ -271,12 +336,14 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       settings.memoryEnabled && conversation.memoryEnabled ? await buildMemoryPrompt().catch(() => null) : null
     if (settled) return
 
+    const input = { systemPrompt: conversation.systemPrompt, memoryPrompt, history, model }
     const result = await streamChat(
       {
         model,
         apiKey,
-        messages: buildRequestMessages({ systemPrompt: conversation.systemPrompt, memoryPrompt, history, model }),
-        reasoningEffort: model.supportsReasoning ? conversation.reasoningEffort : undefined,
+        messages: base ? buildContinuationMessages({ ...input, partial: base.content }) : buildRequestMessages(input),
+        reasoningEffort: effectiveEffort(model, conversation.reasoningEffort),
+        ...(conversation.webSearch && model.supportsWebSearch ? { webSearch: true } : {}),
         signal: run.controller.signal,
       },
       {
@@ -296,10 +363,21 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
           imagesDirty = true
           onDelta()
         },
+        onCitations(list) {
+          if (settled) return
+          citations = mergeCitations(baseCitations, list)
+          citationsDirty = true
+          onDelta()
+        },
       },
     )
 
-    const usage = withCost(result.usage, model, images.length)
+    // No finish reason and no usage: the connection closed mid-reply.
+    if (!result.finishReason && !result.usage && content.trim()) {
+      await interrupt()
+      return
+    }
+    const usage = mergeUsage(base?.usage, withCost(result.usage, model, images.length - baseImageCount))
     if (!(await settle({ status: 'done', ...(usage ? { usage } : {}) }))) return
     try {
       await db.conversations.update(conversationId, { updatedAt: Date.now(), modelKey: model.key })
@@ -313,9 +391,14 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       await settle({ status: 'stopped' }).catch(() => undefined)
       return
     }
+    const code = err instanceof ProviderError ? err.code : 'unknown'
+    if ((code === 'network' && content.trim()) || (wentHidden && (code === 'network' || code === 'unknown'))) {
+      await interrupt().catch(() => undefined)
+      return
+    }
     await settle({
       status: 'error',
-      errorCode: err instanceof ProviderError ? err.code : 'unknown',
+      errorCode: code,
       error: err instanceof Error ? err.message : String(err),
     }).catch(() => undefined)
   }

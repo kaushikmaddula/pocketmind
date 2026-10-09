@@ -16,6 +16,8 @@ export interface DraftDefaults {
   outputModalities: Modality[]
   supportsReasoning: boolean
   supportsTools: boolean
+  supportsWebSearch?: boolean
+  reasoningEfforts?: ModelInfo['reasoningEfforts']
 }
 
 export function completeDraft(d: DraftModel, defaults: DraftDefaults): ModelInfo {
@@ -28,8 +30,11 @@ export function completeDraft(d: DraftModel, defaults: DraftDefaults): ModelInfo
     outputModalities: d.outputModalities ?? defaults.outputModalities,
     supportsReasoning: d.supportsReasoning ?? defaults.supportsReasoning,
     supportsTools: d.supportsTools ?? defaults.supportsTools,
+    supportsWebSearch: d.supportsWebSearch ?? defaults.supportsWebSearch ?? false,
     kind: d.kind,
   }
+  const efforts = d.reasoningEfforts ?? defaults.reasoningEfforts
+  if (efforts && m.supportsReasoning) m.reasoningEfforts = efforts
   if (d.description) m.description = d.description
   if (d.contextLength) m.contextLength = d.contextLength
   if (d.pricing && Object.keys(d.pricing).length) m.pricing = d.pricing

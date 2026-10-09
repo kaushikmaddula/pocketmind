@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, Message } from '@/lib/types'
-import { buildRequestMessages, OMITTED_ATTACHMENT_TEXT } from '../requestBuilder'
+import { buildContinuationMessages, buildRequestMessages, CONTINUE_PROMPT, OMITTED_ATTACHMENT_TEXT } from '../requestBuilder'
 
 let seq = 0
 function msg(partial: Partial<Message> & Pick<Message, 'role'>): Message {
@@ -63,5 +63,38 @@ describe('buildRequestMessages', () => {
 
   it('drops empty user messages without attachments', () => {
     expect(buildRequestMessages({ history: [msg({ role: 'user', content: '  ' })], model: textOnly })).toEqual([])
+  })
+})
+
+describe('buildContinuationMessages', () => {
+  it('sends the history, the partial reply and a final continue turn', () => {
+    const out = buildContinuationMessages({
+      systemPrompt: 'Be brief.',
+      memoryPrompt: null,
+      history: [msg({ role: 'user', content: 'Q1' }), msg({ role: 'assistant', content: 'A1' }), msg({ role: 'user', content: 'Write a poem' })],
+      model: textOnly,
+      partial: 'Roses are red,\nviolets',
+    })
+    expect(out).toEqual([
+      { role: 'system', content: 'Be brief.' },
+      { role: 'user', content: 'Q1' },
+      { role: 'assistant', content: 'A1' },
+      { role: 'user', content: 'Write a poem' },
+      { role: 'assistant', content: 'Roses are red,\nviolets' },
+      { role: 'user', content: CONTINUE_PROMPT },
+    ])
+    expect(CONTINUE_PROMPT).toBe('Continue exactly where you stopped. Do not repeat anything already written.')
+  })
+
+  it('keeps attachment filtering and skips a blank partial', () => {
+    const out = buildContinuationMessages({
+      history: [msg({ role: 'user', content: 'Look', attachments: [image, pdf] })],
+      model: vision,
+      partial: '   ',
+    })
+    expect(out).toEqual([
+      { role: 'user', content: 'Look', attachments: [image] },
+      { role: 'user', content: CONTINUE_PROMPT },
+    ])
   })
 })

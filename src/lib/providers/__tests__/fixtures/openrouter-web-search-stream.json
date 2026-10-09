@@ -1,0 +1,57 @@
+[
+  { "id": "gen-1", "object": "chat.completion.chunk", "model": "anthropic/claude-haiku-5.5", "choices": [{ "index": 0, "delta": { "role": "assistant", "content": "" } }] },
+  { "id": "gen-1", "object": "chat.completion.chunk", "choices": [{ "index": 0, "delta": { "content": "Pune is warm today " } }] },
+  { "id": "gen-1", "object": "chat.completion.chunk", "choices": [{ "index": 0, "delta": { "content": "([weather.com](https://weather.com/weather/today/l/Pune))." } }] },
+  {
+    "id": "gen-1",
+    "object": "chat.completion.chunk",
+    "choices": [
+      {
+        "index": 0,
+        "delta": {
+          "content": "",
+          "annotations": [
+            {
+              "type": "url_citation",
+              "url_citation": {
+                "url": "https://weather.com/weather/today/l/Pune",
+                "title": "Pune Weather Today",
+                "content": "Sunny, 31°C [...] Humidity 40%",
+                "start_index": 20,
+                "end_index": 80
+              }
+            },
+            {
+              "type": "url_citation",
+              "url_citation": { "url": "https://www.timeanddate.com/weather/india/pune", "title": "", "start_index": 0, "end_index": 0 }
+            },
+            { "type": "file", "file": { "hash": "abc", "name": "notes.pdf" } }
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "gen-1",
+    "object": "chat.completion.chunk",
+    "choices": [
+      {
+        "index": 0,
+        "delta": {
+          "content": "",
+          "annotations": [
+            { "type": "url_citation", "url_citation": { "url": "https://weather.com/weather/today/l/Pune#hourly", "title": "Pune Weather Today" } },
+            { "type": "url_citation", "url_citation": { "url": "https://timeanddate.com/weather/india/pune/", "title": "Weather in Pune, India" } }
+          ]
+        },
+        "finish_reason": "stop"
+      }
+    ]
+  },
+  {
+    "id": "gen-1",
+    "object": "chat.completion.chunk",
+    "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }],
+    "usage": { "prompt_tokens": 1500, "completion_tokens": 40, "total_tokens": 1540, "cost": 0.0213 }
+  }
+]
