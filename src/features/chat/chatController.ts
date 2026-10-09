@@ -346,7 +346,15 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       settings.memoryEnabled && conversation.memoryEnabled ? await buildMemoryPrompt().catch(() => null) : null
     if (settled) return
 
-    const input = { systemPrompt: conversation.systemPrompt, memoryPrompt, history, model }
+    const input = {
+      systemPrompt: conversation.systemPrompt,
+      memoryPrompt,
+      history,
+      model,
+      // same condition that enables the provider's web-search plugin below:
+      // when search is on, the model also gets the search-judgment policy
+      webSearch: conversation.webSearch && model.supportsWebSearch,
+    }
     const result = await streamChat(
       {
         model,
