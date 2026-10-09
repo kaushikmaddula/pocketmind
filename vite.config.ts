@@ -40,26 +40,12 @@ export default defineConfig({
     cspPlugin(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'logo.svg'],
-      manifest: {
-        name: 'PocketMind',
-        short_name: 'PocketMind',
-        description: 'Your personal AI — every model, your keys, on your phone.',
-        theme_color: '#212121',
-        background_color: '#212121',
-        display: 'standalone',
-        orientation: 'portrait',
-        start_url: '/',
-        scope: '/',
-        icons: [
-          { src: 'pwa-64x64.png', sizes: '64x64', type: 'image/png' },
-          { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
-          { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },
-          { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-        ],
-      },
+      includeAssets: ['favicon.ico', 'apple-touch-icon-180x180.png', 'logo.svg', 'boot.js', 'manifest.webmanifest'],
+      // The manifest is a static file (public/manifest.webmanifest) linked by public/boot.js, which skips it
+      // on iOS 26+ where shipping a manifest triggers the bottom-gap layout bug. Don't auto-inject it here.
+      manifest: false,
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2,webmanifest}'],
         navigateFallback: '/index.html',
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
       },

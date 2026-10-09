@@ -24,6 +24,12 @@ function useApplyTheme(theme: Theme | undefined) {
       const resolved = theme === 'light' || (theme !== 'dark' && media.matches) ? 'light' : 'dark'
       document.documentElement.dataset.theme = resolved
       document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'light' ? '#ffffff' : '#212121')
+      // public/boot.js applies this before first paint on the next launch (no white flash / white system strip)
+      try {
+        localStorage.setItem('pm.theme', resolved)
+      } catch {
+        /* storage unavailable */
+      }
     }
     apply()
     media.addEventListener('change', apply)

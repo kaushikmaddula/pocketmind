@@ -65,6 +65,7 @@ function snapshot(): string[] {
   const ios = /OS (\d+)_(\d+)/.exec(navigator.userAgent)
   return [
     `iOS ${ios ? `${ios[1]}.${ios[2]}` : '?'} · ${standalone ? 'standalone' : 'browser'} · dpr ${window.devicePixelRatio} · theme ${root.dataset.theme}`,
+    `boot ios=${root.dataset.ios ?? '?'} · manifest ${document.querySelector('link[rel="manifest"]') ? 'yes' : 'no'} · status-bar ${document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.getAttribute('content') ?? 'default'}`,
     `screen ${screen.width}×${screen.height} · inner ${window.innerWidth}×${window.innerHeight}`,
     `docEl ${root.clientWidth}×${root.clientHeight} · scrollY ${r(window.scrollY)} · body.scrollTop ${r(document.body.scrollTop)}`,
     `vv ${r(vv?.width)}×${r(vv?.height)} · offTop ${r(vv?.offsetTop)} · pageTop ${r(vv?.pageTop)} · scale ${r(vv?.scale)}`,

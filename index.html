@@ -5,10 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="theme-color" content="#212121" />
     <meta name="color-scheme" content="dark light" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="PocketMind" />
+    <!-- Launch background in the app's colours (never white in dark mode, even for system-painted areas). -->
+    <style>
+      html { background: #ffffff; }
+      html[data-theme='dark'] { background: #212121; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme='light']) { background: #212121; } }
+    </style>
+    <!-- Manifest + Apple web-app metas are added by boot.js everywhere except iOS 26+ (see the note there). -->
+    <script src="/boot.js"></script>
+    <link rel="preconnect" href="https://openrouter.ai" crossorigin />
+    <link rel="preconnect" href="https://api.openai.com" crossorigin />
+    <link rel="preconnect" href="https://api.x.ai" crossorigin />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/logo.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon-180x180.png" />
