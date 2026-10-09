@@ -1,10 +1,12 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import { Link } from 'wouter'
-import { Play, Sparkles } from 'lucide-react'
-import { Button } from '@/components/ui'
+import { Sparkles } from 'lucide-react'
+import { cn } from '@/lib/cn'
 import type { Citation, Message } from '@/lib/types'
 import { SourcesList } from '@/features/search/SourcesList'
 import { useLiveReply } from '../chatStore'
+import { healPartialMarkdown } from '../healMarkdown'
+import { useSmoothText } from '../hooks/useSmoothText'
 import type { MessageActions } from '../messageActions'
 import { rowPropsEqual } from '../messageUtils'
 import { AssistantMeta } from './AssistantMeta'
@@ -20,18 +22,19 @@ export interface AssistantMessageProps {
   /** last message and nothing streaming */
   canRegenerate: boolean
   canRemember: boolean
+  /** added during this visit (animates in) */
+  fresh: boolean
   actions: MessageActions
 }
 
 const NO_CITATIONS: Citation[] = []
 
-function TypingDots() {
+/** ChatGPT-style dot shown until the first token arrives; one text line tall so the answer replaces it in place. */
+function WaitingDot() {
   return (
-    <span className="chat-dots" role="status" aria-label="Waiting for reply">
-      <span />
-      <span />
-      <span />
-    </span>
+    <div className="flex h-7 items-center" role="status" aria-label="Waiting for reply">
+      <span className="animate-pulse-dot size-3 rounded-full bg-text" />
+    </div>
   )
 }
 
@@ -41,6 +44,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   providerName,
   canRegenerate,
   canRemember,
+  fresh,
   actions,
 }: AssistantMessageProps) {
   const live = useLiveReply(message.conversationId, message.id)
@@ -51,35 +55,35 @@ export const AssistantMessage = memo(function AssistantMessage({
   const reasoning = live ? live.reasoning : (message.reasoning ?? '')
   const images = live ? live.images : (message.images ?? [])
   const citations = live ? live.citations : (message.citations ?? NO_CITATIONS)
-  const waiting = streaming && !content && !reasoning && images.length === 0
-  const settled = status !== 'streaming'
+  const { text, revealing } = useSmoothText(content, streaming)
+  const writing = streaming || revealing
+  // half-received markdown is patched so it doesn't flash raw syntax; finished replies render untouched
+  const shown = useMemo(() => (writing ? healPartialMarkdown(text) : text), [text, writing])
+  const waiting = streaming && !shown.trim() && !reasoning && images.length === 0
+  const ready = status !== 'streaming' && !revealing
   const interrupted = status === 'stopped' && !!message.interrupted
 
   return (
-    <article className="flex flex-col gap-1" aria-busy={streaming || undefined}>
-      {reasoning && <ThinkingBlock text={reasoning} streaming={streaming} answerStarted={!!content || images.length > 0} />}
-      {waiting && <TypingDots />}
-      {content && <Markdown text={content} streaming={streaming} />}
+    <article
+      data-message-id={message.id}
+      className={cn('flex min-w-0 flex-col', fresh && 'animate-fade-up')}
+      aria-busy={writing || undefined}
+    >
+      {reasoning && <ThinkingBlock messageId={message.id} text={reasoning} streaming={streaming} answerStarted={!!text || images.length > 0} />}
+      {waiting && <WaitingDot />}
+      {shown && <Markdown text={shown} streaming={writing} />}
       {images.length > 0 && (
-        <div className="mt-1">
+        <div className="mt-2">
           <GeneratedImages images={images} onOpen={actions.openImage} />
         </div>
       )}
-      {citations.length > 0 && (
-        <div className="mt-1">
+      {citations.length > 0 && !writing && (
+        <div className="animate-fade-up mt-2">
           <SourcesList citations={citations} />
         </div>
       )}
-      {interrupted && canRegenerate && (
-        <div className="mt-1 flex items-center gap-3 rounded-2xl border border-border bg-surface py-1.5 pr-1.5 pl-3.5">
-          <p className="min-w-0 flex-1 text-[14px] leading-snug text-muted">The reply was cut off.</p>
-          <Button variant="secondary" icon={<Play className="size-4" />} onClick={() => actions.continueReply(message.id)}>
-            Continue
-          </Button>
-        </div>
-      )}
       {status === 'error' && (
-        <div className="mt-1">
+        <div className="mt-2">
           <ErrorNotice
             code={message.errorCode}
             message={message.error}
@@ -88,21 +92,21 @@ export const AssistantMessage = memo(function AssistantMessage({
           />
         </div>
       )}
-      {settled && (
-        <AssistantMeta
-          message={message}
-          content={content}
-          modelLabel={modelLabel}
-          stopped={status === 'stopped'}
-          interrupted={interrupted}
-          canRegenerate={canRegenerate && status !== 'error'}
-          canRemember={canRemember && status === 'done'}
-          actions={actions}
-        />
-      )}
+      <AssistantMeta
+        message={message}
+        content={content}
+        modelLabel={modelLabel}
+        ready={ready}
+        stopped={status === 'stopped'}
+        interrupted={interrupted}
+        canRegenerate={canRegenerate && status !== 'error'}
+        canContinue={interrupted && canRegenerate}
+        canRemember={canRemember && status === 'done'}
+        actions={actions}
+      />
       {message.memoryUpdated && (
-        <Link href="/memory" className="-mt-1 inline-flex h-11 w-fit items-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-surface-2 px-3 py-1 text-xs font-medium text-muted">
+        <Link href="/memory" className="animate-fade-up inline-flex h-10 w-fit items-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1 text-xs font-medium text-muted">
             <Sparkles className="size-3.5 text-accent" aria-hidden />
             Memory updated
           </span>

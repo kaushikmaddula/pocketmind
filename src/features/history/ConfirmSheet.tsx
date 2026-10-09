@@ -25,10 +25,10 @@ export function ConfirmSheet({ open, onClose, title, message, confirmLabel, onCo
 
   return (
     <Sheet open={open} onClose={onClose} title={title}>
-      <div className="flex flex-col gap-5 px-4 pt-1 pb-4">
-        <p className="text-[15px] leading-snug text-muted">{message}</p>
+      <div className="flex flex-col gap-5 px-4 pt-0.5 pb-3">
+        <p className="text-[15px] leading-relaxed text-muted">{message}</p>
         <div className="flex flex-col gap-2">
-          <Button variant="danger" block loading={busy} onClick={() => void confirm()}>
+          <Button variant="destructive" block loading={busy} onClick={() => void confirm()}>
             {confirmLabel}
           </Button>
           <Button variant="secondary" block onClick={onClose}>

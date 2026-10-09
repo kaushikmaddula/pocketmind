@@ -42,7 +42,7 @@ export function LockScreen({ lock, onUnlock }: { lock: LockSettings; onUnlock():
         />
       </div>
       <div className="flex shrink-0 justify-center pb-3">
-        <button type="button" className="h-11 rounded-xl px-4 text-[15px] font-medium text-accent active:bg-surface" onClick={() => setForgot(true)}>
+        <button type="button" className="h-11 rounded-xl px-4 text-[15px] font-medium text-muted transition-colors active:bg-text/7 active:text-text" onClick={() => setForgot(true)}>
           Forgot PIN?
         </button>
       </div>
@@ -70,16 +70,16 @@ function ForgotPinPanel({ onCancel }: { onCancel(): void }) {
   }
 
   return (
-    <div className="absolute inset-0 flex items-end justify-center bg-overlay" onClick={busy ? undefined : onCancel} role="presentation">
+    <div className="absolute inset-0 flex items-end justify-center bg-overlay transition-opacity duration-300 starting:opacity-0" onClick={busy ? undefined : onCancel} role="presentation">
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={textId}
-        className="w-full max-w-lg rounded-t-2xl bg-surface px-4 pt-5 pb-safe shadow-2xl"
+        className="w-full max-w-lg rounded-t-[22px] bg-surface px-4 pt-5 pb-safe shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] starting:translate-y-full"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-col gap-4 pb-4">
+        <div className="flex flex-col gap-4 pb-3">
           <h2 id={titleId} className="text-[17px] font-semibold">
             Reset PocketMind?
           </h2>
@@ -88,7 +88,7 @@ function ForgotPinPanel({ onCancel }: { onCancel(): void }) {
             setting and API key on this device.
           </p>
           <div className="flex flex-col gap-2">
-            <Button variant="danger" block loading={busy} onClick={() => void reset()}>
+            <Button variant="destructive" block loading={busy} onClick={() => void reset()}>
               Reset app
             </Button>
             <Button variant="secondary" block autoFocus disabled={busy} onClick={onCancel}>

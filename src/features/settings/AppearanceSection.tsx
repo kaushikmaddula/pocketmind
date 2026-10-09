@@ -1,5 +1,4 @@
 import { Monitor, Moon, Sun } from 'lucide-react'
-import { ListGroup } from '@/components/ui'
 import { updateSettings } from '@/lib/settings'
 import type { Settings, Theme } from '@/lib/types'
 import { SegmentedControl, type SegmentedOption } from './SegmentedControl'
@@ -12,10 +11,9 @@ const THEMES: SegmentedOption<Theme>[] = [
 
 export function AppearanceSection({ settings }: { settings: Settings }) {
   return (
-    <ListGroup title="Appearance">
-      <div className="p-2">
-        <SegmentedControl label="Theme" options={THEMES} value={settings.theme} onChange={(theme) => void updateSettings({ theme })} />
-      </div>
-    </ListGroup>
+    <section className="flex flex-col gap-2">
+      <h2 className="px-4 text-[13px] font-medium text-muted">Appearance</h2>
+      <SegmentedControl label="Theme" options={THEMES} value={settings.theme} onChange={(theme) => void updateSettings({ theme })} />
+    </section>
   )
 }

@@ -170,8 +170,8 @@ function Key({
       disabled={disabled}
       onClick={onPress}
       className={cn(
-        'flex size-[72px] select-none items-center justify-center rounded-full text-[28px] font-medium tabular-nums transition active:scale-95 disabled:pointer-events-none',
-        variant === 'digit' ? 'bg-surface text-text active:bg-surface-2 disabled:opacity-50' : 'text-text active:bg-surface disabled:opacity-30',
+        'flex size-[72px] select-none items-center justify-center rounded-full text-[28px] font-normal tabular-nums transition-[background-color,transform] duration-150 active:scale-95 disabled:pointer-events-none',
+        variant === 'digit' ? 'bg-text/7 text-text active:bg-text/15 disabled:opacity-50' : 'text-text active:bg-text/7 disabled:opacity-30',
       )}
     >
       {children}

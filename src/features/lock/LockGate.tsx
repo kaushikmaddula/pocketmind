@@ -44,7 +44,7 @@ export function LockGate({ children }: { children: ReactNode }) {
             aria-modal={locked ? true : undefined}
             aria-label={locked ? 'PocketMind is locked' : undefined}
             tabIndex={-1}
-            className="fixed inset-0 z-[70] flex flex-col overscroll-contain bg-bg pt-safe pr-safe pb-safe pl-safe outline-none"
+            className="viewport-fixed z-[70] flex flex-col overscroll-contain bg-bg pt-safe pr-safe pb-safe pl-safe outline-none"
           >
             {locked && lock && <LockScreen lock={lock} onUnlock={unlock} />}
           </div>,

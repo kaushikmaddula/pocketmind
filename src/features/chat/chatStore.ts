@@ -65,6 +65,17 @@ export function useIsStreaming(conversationId: string | undefined): boolean {
   })
 }
 
+/** How long each reply thought before answering (ms), measured this session; not persisted. */
+const thoughtDurations = new Map<string, number>()
+
+export function setThoughtDuration(messageId: string, ms: number): void {
+  thoughtDurations.set(messageId, ms)
+}
+
+export function thoughtDuration(messageId: string): number | undefined {
+  return thoughtDurations.get(messageId)
+}
+
 export function getDraft(key: string): string {
   return useChatStore.getState().drafts[key] ?? ''
 }

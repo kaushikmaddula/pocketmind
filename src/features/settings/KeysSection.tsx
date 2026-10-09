@@ -101,8 +101,8 @@ function KeySheet({ provider, open, currentKey, onClose }: { provider: ProviderI
 
   const footer = confirmRemove ? (
     <div className="flex flex-col gap-2">
-      <p className="pb-1 text-[14px] text-muted">Remove your {name} key? Its models disappear from the picker. Your chats are kept.</p>
-      <Button variant="danger" block loading={saving} onClick={remove}>
+      <p className="pb-1 text-[14px] leading-snug text-muted">Remove your {name} key? Its models disappear from the picker. Your chats are kept.</p>
+      <Button variant="destructive" block loading={saving} onClick={remove}>
         Remove key
       </Button>
       <Button variant="secondary" block disabled={saving} onClick={() => setConfirmRemove(false)}>
@@ -124,8 +124,8 @@ function KeySheet({ provider, open, currentKey, onClose }: { provider: ProviderI
 
   return (
     <Sheet open={open} onClose={onClose} title={`${name} key`} footer={footer}>
-      <div className="flex flex-col gap-1 px-4 pb-2">
-        <div className="flex items-center justify-between gap-2 text-[14px] text-muted">
+      <div className="flex flex-col gap-1.5 px-4 pb-2">
+        <div className="flex items-center justify-between gap-2 px-1 text-[14px] text-muted">
           <span className="min-w-0 truncate">
             {currentKey ? (
               <>

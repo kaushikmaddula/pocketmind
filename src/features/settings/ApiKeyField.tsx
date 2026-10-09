@@ -38,12 +38,12 @@ export function ApiKeyField({ provider, value, onChange, status, onCheck, autoFo
   const trailing = value ? (
     <IconButton
       label={visible ? 'Hide key' : 'Show key'}
-      className="-mr-3"
+      className="-mr-3.5"
       icon={visible ? <EyeOff className="size-[18px] text-muted" /> : <Eye className="size-[18px] text-muted" />}
       onClick={() => setVisible((v) => !v)}
     />
   ) : canReadClipboard() ? (
-    <button type="button" onClick={paste} className="-mr-3 flex h-11 shrink-0 items-center gap-1.5 px-3 text-[15px] font-medium text-accent">
+    <button type="button" onClick={paste} className="-mr-3.5 flex h-11 shrink-0 items-center gap-1.5 px-3 text-[15px] font-medium text-accent">
       <ClipboardPaste className="size-4" /> Paste
     </button>
   ) : undefined
@@ -78,10 +78,10 @@ export function ApiKeyField({ provider, value, onChange, status, onCheck, autoFo
         trailing={trailing}
       />
       {(status.state !== 'idle' || value.trim()) && (
-        <div className="-mb-1.5 flex min-h-11 items-center gap-2">
+        <div className="-mb-1 flex min-h-11 items-start gap-3 pt-1">
           <KeyStatusLine status={status} />
           {value.trim() && status.state !== 'valid' && (
-            <Button variant="secondary" size="sm" className="ml-auto" disabled={status.state === 'checking'} onClick={() => onCheck(value, { force: true })}>
+            <Button variant="secondary" size="sm" className="ml-auto shrink-0" disabled={status.state === 'checking'} onClick={() => onCheck(value, { force: true })}>
               Check
             </Button>
           )}
@@ -93,24 +93,24 @@ export function ApiKeyField({ provider, value, onChange, status, onCheck, autoFo
 
 export function KeyStatusLine({ status }: { status: KeyStatus }) {
   return (
-    <p className="flex min-w-0 flex-1 items-center gap-1.5 px-1 text-[14px]" aria-live="polite">
+    <p className="flex min-h-9 min-w-0 flex-1 items-start gap-1.5 px-1 py-2 text-[14px] leading-5" aria-live="polite">
       {status.state === 'checking' && (
         <>
-          <Spinner className="size-4 text-muted" />
+          <Spinner className="size-4 shrink-0 translate-y-0.5 text-muted" />
           <span className="text-muted">Checking…</span>
         </>
       )}
       {status.state === 'valid' && (
         <>
-          <CircleCheck className="size-4 shrink-0 text-success" />
+          <CircleCheck className="size-4 shrink-0 translate-y-0.5 text-success" />
           <span className="text-success">Connected</span>
           {status.creditsUsd !== undefined && <span className="truncate text-muted">· {formatCredits(status.creditsUsd)} credits</span>}
         </>
       )}
       {status.state === 'invalid' && (
         <>
-          <CircleX className="size-4 shrink-0 text-danger" />
-          <span className="text-danger">{status.error}</span>
+          <CircleX className="size-4 shrink-0 translate-y-0.5 text-danger" />
+          <span className="line-clamp-3 min-w-0 break-words text-danger">{status.error}</span>
         </>
       )}
     </p>

@@ -11,7 +11,7 @@ export function InstallStep({ onFinish }: { onFinish(): void }) {
     <>
       <StepBody className="flex flex-col">
         <div className="my-auto flex flex-col items-center py-8 text-center">
-          <span className="flex size-16 items-center justify-center rounded-2xl bg-accent/15 text-accent">
+          <span className="flex size-16 items-center justify-center rounded-2xl bg-surface text-text">
             <Icon className="size-8" />
           </span>
           <h1 className="mt-5 text-[28px] leading-tight font-bold tracking-tight">{standalone ? 'You’re all set' : 'Add to Home Screen'}</h1>
@@ -28,7 +28,7 @@ export function InstallStep({ onFinish }: { onFinish(): void }) {
         </div>
       </StepBody>
       <StepFooter>
-        <Button block onClick={onFinish}>
+        <Button block size="lg" onClick={onFinish}>
           Start chatting
         </Button>
       </StepFooter>

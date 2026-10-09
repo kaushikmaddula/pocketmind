@@ -1,6 +1,7 @@
 import { ArrowDown } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
+/** Round "jump to the end" button, centered just above the composer. */
 export function ScrollToBottomButton({ visible, onClick }: { visible: boolean; onClick(): void }) {
   return (
     <button
@@ -10,11 +11,11 @@ export function ScrollToBottomButton({ visible, onClick }: { visible: boolean; o
       aria-hidden={!visible}
       onClick={onClick}
       className={cn(
-        'absolute bottom-3 left-1/2 z-10 flex size-10 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-surface text-text shadow-lg transition duration-200 ease-out after:absolute after:-inset-1',
+        'absolute bottom-3 left-1/2 z-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-bg text-text shadow-soft transition duration-200 ease-out after:absolute after:-inset-1 active:scale-95 dark:bg-surface',
         visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-2 opacity-0',
       )}
     >
-      <ArrowDown className="size-5" />
+      <ArrowDown className="size-[18px]" strokeWidth={2.25} />
     </button>
   )
 }

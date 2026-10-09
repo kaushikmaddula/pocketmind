@@ -9,6 +9,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
+  type ReactNode,
   type Ref,
 } from 'react'
 import { ArrowUp, Plus, Square, TriangleAlert, WifiOff } from 'lucide-react'
@@ -37,8 +38,8 @@ import { autoGrow, moveCaretToEnd } from '../textarea'
 import { AttachMenu } from './AttachMenu'
 import { AttachmentTray } from './AttachmentTray'
 
-/** ~6 lines of 24px text + vertical padding */
-const MAX_INPUT_PX = 6 * 24 + 20
+/** ~8 lines of 24px text + vertical padding */
+const MAX_INPUT_PX = 8 * 24 + 16
 
 export interface ComposerHandle {
   setText(text: string): void
@@ -67,6 +68,25 @@ export interface ComposerProps {
 
 /** Keeps focus (and the iOS keyboard) on the textarea when tapping send/stop. */
 const keepFocus = (e: MouseEvent) => e.preventDefault()
+
+/** ChatGPT's high-contrast round send/stop button: 36px visual inside a 44px target. */
+function RoundButton({ label, icon, disabled, onClick }: { label: string; icon: ReactNode; disabled?: boolean; onClick(): void }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onMouseDown={keepFocus}
+      onClick={onClick}
+      className="group flex size-11 shrink-0 items-center justify-center rounded-full disabled:cursor-default"
+    >
+      <span className="flex size-9 items-center justify-center rounded-full bg-text text-bg transition duration-150 group-active:scale-90 group-disabled:bg-surface-2 group-disabled:text-muted">
+        {icon}
+      </span>
+    </button>
+  )
+}
 
 export function Composer({
   ref,
@@ -250,7 +270,8 @@ export function Composer({
   const searchable = !!model?.supportsWebSearch
 
   return (
-    <div className={cn('shrink-0 px-3 pt-1', !keyboardOpen && 'pb-safe')}>
+    // pb-safe collapses to 0 while the keyboard is open, so the box sits right on top of it
+    <div className="shrink-0 px-2.5 pt-1 pb-safe">
       {!online ? (
         <p className="flex items-center gap-1.5 px-2 pb-1.5 text-[13px] text-muted" role="status">
           <WifiOff className="size-3.5 shrink-0" aria-hidden />
@@ -264,14 +285,20 @@ export function Composer({
           </p>
         )
       )}
-      <div ref={boxRef} className="relative mb-2">
+      <div ref={boxRef} className={cn('relative', keyboardOpen ? 'mb-1.5' : 'mb-2')}>
         {menuOpen && <AttachMenu options={options} onPick={pick} onClose={closeMenu} />}
         {showPrompts && (
           <div className="absolute inset-x-0 bottom-full z-40 mb-2">
             <PromptMenu query={text.slice(1)} onPick={pickPrompt} onClose={closePrompts} />
           </div>
         )}
-        <div className="rounded-[26px] border border-border bg-surface transition-colors focus-within:border-accent/50">
+        <div
+          className="cursor-text rounded-[28px] border border-border bg-bg shadow-soft dark:border-transparent dark:bg-surface dark:shadow-none"
+          onClick={(e) => {
+            // taps on the box's empty areas focus the input, like a native text field
+            if (e.target instanceof Element && !e.target.closest('button, textarea, input, a')) textareaRef.current?.focus()
+          }}
+        >
           {hasTray && (
             <AttachmentTray
               attachments={attachments}
@@ -281,14 +308,28 @@ export function Composer({
               onRemoveTextFile={(id) => setTextFiles((list) => list.filter((f) => f.id !== id))}
             />
           )}
-          <div className="flex items-end gap-1 p-1">
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={text}
+            disabled={disabled}
+            aria-label="Message"
+            placeholder={imageModel ? 'Describe an image…' : 'Ask anything'}
+            enterKeyHint={finePointer ? 'send' : 'enter'}
+            autoComplete="off"
+            onChange={(e) => updateText(e.target.value)}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+            className="block w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[16px] leading-6 text-text outline-none placeholder:text-muted disabled:opacity-60"
+          />
+          <div className="flex items-center gap-0.5 px-1.5 pb-1.5">
             {options.length > 0 && (
               <IconButton
                 label="Add attachment"
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 disabled={disabled}
-                icon={<Plus className={cn('size-5 transition-transform duration-200', menuOpen && 'rotate-45')} />}
+                icon={<Plus className={cn('size-[22px] transition-transform duration-200', menuOpen && 'rotate-45')} />}
                 onClick={() => setMenuOpen((v) => !v)}
               />
             )}
@@ -297,34 +338,11 @@ export function Composer({
                 <SearchToggle enabled={webSearch} onChange={onWebSearchChange} model={model} />
               </span>
             )}
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={text}
-              disabled={disabled}
-              aria-label="Message"
-              placeholder={imageModel ? 'Describe an image…' : 'Message'}
-              enterKeyHint={finePointer ? 'send' : 'enter'}
-              autoComplete="off"
-              onChange={(e) => updateText(e.target.value)}
-              onKeyDown={onKeyDown}
-              onPaste={onPaste}
-              className={cn(
-                'min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 text-[16px] leading-6 text-text outline-none placeholder:text-muted disabled:opacity-60',
-                options.length > 0 || searchable ? 'px-1' : 'px-3',
-              )}
-            />
+            <span className="flex-1" aria-hidden />
             {streaming ? (
-              <IconButton label="Stop" variant="filled" icon={<Square className="size-4 fill-current" />} onMouseDown={keepFocus} onClick={onStop} />
+              <RoundButton label="Stop" icon={<Square className="size-3.5 fill-current" strokeWidth={0} />} onClick={onStop} />
             ) : (
-              <IconButton
-                label="Send"
-                variant="accent"
-                disabled={!canSend}
-                icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
-                onMouseDown={keepFocus}
-                onClick={send}
-              />
+              <RoundButton label="Send" disabled={!canSend} icon={<ArrowUp className="size-5" strokeWidth={2.5} />} onClick={send} />
             )}
           </div>
         </div>

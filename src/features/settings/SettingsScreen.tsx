@@ -23,7 +23,7 @@ export function SettingsScreen() {
       />
       <ScreenBody className="px-4">
         {settings && (
-          <div className="mx-auto flex max-w-xl flex-col gap-7 pt-2 pb-safe">
+          <div className="mx-auto flex max-w-xl flex-col gap-6 pt-2 pb-safe">
             <KeysSection settings={settings} />
             <ModelsSection settings={settings} />
             <MemorySection settings={settings} />

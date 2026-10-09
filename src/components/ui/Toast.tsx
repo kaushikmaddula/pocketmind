@@ -46,14 +46,14 @@ export function Toaster() {
         return (
           <div
             key={t.id}
-            className="pointer-events-auto mt-2 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-surface px-4 py-3 shadow-xl"
+            className="pointer-events-auto mt-2 flex max-w-md min-w-0 items-center gap-2.5 rounded-2xl border border-border bg-surface py-2.5 pr-3 pl-3.5 shadow-soft transition duration-200 ease-out starting:-translate-y-2 starting:opacity-0"
           >
-            <Icon className={cn('size-5 shrink-0', t.kind === 'error' ? 'text-danger' : t.kind === 'success' ? 'text-success' : 'text-accent')} />
-            <p className="min-w-0 flex-1 text-[15px]">{t.message}</p>
+            <Icon className={cn('size-[18px] shrink-0', t.kind === 'error' ? 'text-danger' : t.kind === 'success' ? 'text-success' : 'text-muted')} />
+            <p className="min-w-0 flex-1 text-[15px] leading-snug">{t.message}</p>
             {t.action && (
               <button
                 type="button"
-                className="shrink-0 text-[15px] font-semibold text-accent"
+                className="-my-2.5 -mr-1 h-11 shrink-0 rounded-lg px-2 text-[15px] font-semibold text-text active:bg-text/8"
                 onClick={() => {
                   t.action!.onClick()
                   dismiss(t.id)

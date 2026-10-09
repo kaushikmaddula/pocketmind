@@ -82,7 +82,7 @@ function PickerHeader({
   onToggle(f: ModelFilter): void
 }) {
   return (
-    <div className="flex flex-col">
+    <div className="flex flex-col gap-0.5">
       <TextField
         value={query}
         onChange={(e) => onQuery(e.target.value)}
@@ -94,16 +94,16 @@ function PickerHeader({
         autoCorrect="off"
         autoCapitalize="none"
         spellCheck={false}
-        leading={<Search className="size-4 shrink-0 text-muted" />}
+        leading={<Search className="size-[18px] shrink-0 text-muted" />}
         trailing={
           query ? (
-            <button type="button" aria-label="Clear search" className="-mr-3 flex size-11 shrink-0 items-center justify-center text-muted" onClick={() => onQuery('')}>
+            <button type="button" aria-label="Clear search" className="-mr-3.5 flex size-11 shrink-0 items-center justify-center text-muted" onClick={() => onQuery('')}>
               <CircleX className="size-[18px]" />
             </button>
           ) : undefined
         }
       />
-      <div role="group" aria-label="Filters" className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div role="group" aria-label="Filters" className="no-scrollbar -mx-4 -mb-1 flex gap-2 overflow-x-auto px-4">
         {MODEL_FILTERS.map((f) => {
           const active = filters.includes(f.id)
           const Icon = CAPABILITY_ICONS[f.id]?.icon
@@ -111,8 +111,8 @@ function PickerHeader({
             <button key={f.id} type="button" aria-pressed={active} onClick={() => onToggle(f.id)} className="flex h-11 shrink-0 items-center">
               <span
                 className={cn(
-                  'flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition',
-                  active ? 'border-transparent bg-accent text-accent-fg' : 'border-border bg-surface-2 text-text',
+                  'flex h-8 items-center gap-1.5 rounded-full border px-3 text-[14px] transition-colors duration-150',
+                  active ? 'border-transparent bg-accent text-accent-fg' : 'border-border text-text active:bg-text/8',
                 )}
               >
                 {Icon && <Icon className="size-3.5" />}
@@ -238,9 +238,9 @@ function PickerList({
           )}
           {sections.map((s) => (
             <section key={s.id} aria-label={s.title}>
-              <h3 className="sticky top-0 z-10 flex items-baseline justify-between bg-surface/95 px-4 py-1.5 text-[13px] font-medium tracking-wide text-muted uppercase backdrop-blur">
+              <h3 className="sticky top-0 z-10 flex items-baseline justify-between bg-surface/95 px-4 pt-3 pb-1.5 text-[13px] font-medium text-muted backdrop-blur">
                 {s.title}
-                <span className="text-[12px] font-normal tracking-normal normal-case">{s.total ?? s.models.length}</span>
+                <span className="text-[12px] font-normal tabular-nums">{s.total ?? s.models.length}</span>
               </h3>
               <ul className="divide-y divide-border/60">
                 {s.models.map((m) => {

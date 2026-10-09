@@ -27,9 +27,9 @@ export function chatTotals(messages: Pick<Message, 'usage'>[]): ChatTotals {
   return { tokens, costUsd, hasCost }
 }
 
-/** "GPT-4o · $0.0012 · 1.2k tokens" */
-export function metaLine(modelLabel: string, usage: Usage | undefined, stopped = false, interrupted = false): string {
-  const tokens = totalTokens(usage)
+/** "GPT-4o · $0.0012 · 1.2k tokens" (`withTokens: false` → "GPT-4o · $0.0012") */
+export function metaLine(modelLabel: string, usage: Usage | undefined, stopped = false, interrupted = false, withTokens = true): string {
+  const tokens = withTokens ? totalTokens(usage) : undefined
   const state = stopped ? (interrupted ? 'Interrupted' : 'Stopped') : ''
   return [modelLabel, formatCost(usage?.costUsd), tokens ? `${formatTokens(tokens)} tokens` : '', state].filter(Boolean).join(' · ')
 }

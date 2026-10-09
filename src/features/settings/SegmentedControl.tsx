@@ -19,7 +19,7 @@ export function SegmentedControl<T extends string>({
   label: string
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-surface-2 p-1">
+    <div role="radiogroup" aria-label={label} className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl bg-surface p-1">
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -30,8 +30,8 @@ export function SegmentedControl<T extends string>({
             aria-checked={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              'flex h-9 items-center justify-center gap-1.5 rounded-lg text-[14px] font-medium transition',
-              active ? 'bg-bg text-text shadow-sm dark:bg-border' : 'text-muted active:bg-border/40',
+              'flex h-10 min-w-0 items-center justify-center gap-1.5 rounded-[10px] text-[14px] font-medium transition-colors duration-150',
+              active ? 'bg-bg text-text shadow-[0_1px_3px_rgb(0_0_0/0.12)] dark:bg-muted/25 dark:shadow-none' : 'text-muted active:text-text',
             )}
           >
             {o.icon}

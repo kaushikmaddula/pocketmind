@@ -16,6 +16,10 @@ export function useMediaQuery(query: string): boolean {
   )
 }
 
+export function useReducedMotion(): boolean {
+  return useMediaQuery('(prefers-reduced-motion: reduce)')
+}
+
 /** Mouse/trackpad primary input: Enter sends. On touch devices Enter inserts a newline. */
 export function useFinePointer(): boolean {
   return useMediaQuery('(hover: hover) and (pointer: fine)')

@@ -15,7 +15,7 @@ import {
   type ModelInfo,
   type ReasoningEffort,
 } from '@/lib/types'
-import { clearLive, setLive, type LiveReply } from './chatStore'
+import { clearLive, setLive, setThoughtDuration, type LiveReply } from './chatStore'
 import { MISSING_KEY_CODE } from './errorCopy'
 import { mergeCitations, mergeUsage } from './messageUtils'
 import { effectiveEffort, withCost } from './modelSelection'
@@ -254,6 +254,15 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
   let settled = false
   let frame: number | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  const startedAt = Date.now()
+  // a continued reply keeps the thinking time of its first part
+  let thoughtTimed = !!base?.reasoning
+  /** "Thought for Ns": time from the request to the first answer output */
+  const timeThought = () => {
+    if (thoughtTimed || !reasoning) return
+    thoughtTimed = true
+    setThoughtDuration(id, Date.now() - startedAt)
+  }
 
   // iOS suspends a backgrounded PWA and kills its fetches; a failure after that is an interruption, not an error.
   const hasDocument = typeof document !== 'undefined'
@@ -291,6 +300,7 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
   /** Writes the final state exactly once. Resolves true if the message still exists. */
   const settle = async (changes: Partial<Message>): Promise<boolean> => {
     if (settled) return false
+    timeThought()
     settled = true
     if (hasDocument) document.removeEventListener('visibilitychange', onVisibility)
     if (frame !== undefined) cancelFrame(frame)
@@ -349,6 +359,7 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
       {
         onText(delta) {
           if (settled || !delta) return
+          timeThought()
           content += delta
           onDelta()
         },
@@ -359,6 +370,7 @@ async function streamReply(run: Run, conversationId: string, assistant: Message,
         },
         onImage(image) {
           if (settled) return
+          timeThought()
           images = [...images, { id: newId(), mimeType: image.mimeType, blob: image.blob }]
           imagesDirty = true
           onDelta()

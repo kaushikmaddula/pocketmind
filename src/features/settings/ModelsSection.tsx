@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { RefreshCw } from 'lucide-react'
+import { Cpu, RefreshCw, WandSparkles } from 'lucide-react'
 import { ListGroup, ListRow, Spinner, toast } from '@/components/ui'
 import { useModel, useModels } from '@/lib/catalog'
 import { db } from '@/lib/db'
@@ -14,7 +14,8 @@ import { useCatalogSync } from './catalogSync'
 type Target = 'default' | 'helper'
 
 function modelLabel(model: ModelInfo | undefined, key: string | undefined): string {
-  if (model) return model.name
+  // drop the "Provider: " prefix most catalog names carry; the picker shows the full name
+  if (model) return model.name.replace(/^[^:]{1,40}:\s+/, '')
   if (key) return key.slice(key.indexOf(':') + 1)
   return 'Not set'
 }
@@ -88,17 +89,20 @@ export function ModelsSection({ settings }: { settings: Settings }) {
           )
         }
       >
-        <ListRow label="Default model" detail={modelLabel(defaultModel, settings.defaultModelKey)} onClick={() => openPicker('default')} />
+        <ListRow icon={<Cpu className="size-5" />} label="Default model" detail={modelLabel(defaultModel, settings.defaultModelKey)} onClick={() => openPicker('default')} />
         <ListRow
+          icon={<WandSparkles className="size-5" />}
           label="Helper model"
           description="Titles & memory"
           detail={modelLabel(helperModel, settings.helperModelKey)}
           onClick={() => openPicker('helper')}
         />
         <ListRow
+          icon={<RefreshCw className="size-5" />}
           label="Refresh model list"
           description={`${models.length} models · ${updatedLabel(fetchedAt)}`}
-          trailing={busy ? <Spinner className="size-5 text-muted" /> : <RefreshCw className="size-5 text-muted" />}
+          trailing={busy ? <Spinner className="size-5 text-muted" /> : undefined}
+          chevron={false}
           onClick={onRefresh}
         />
       </ListGroup>

@@ -30,12 +30,12 @@ describe('SearchToggle', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('toggles with aria-pressed and shows the label only when on', () => {
+  it('is a labelled "Search" pill that toggles with aria-pressed', () => {
     const onChange = vi.fn()
     const { rerender } = render(<SearchToggle enabled={false} onChange={onChange} model={model(true)} />)
     const button = screen.getByRole('button', { name: 'Web search' })
     expect(button.getAttribute('aria-pressed')).toBe('false')
-    expect(screen.queryByText('Search')).toBeNull()
+    expect(screen.getByText('Search')).toBeTruthy()
     fireEvent.click(button)
     expect(onChange).toHaveBeenLastCalledWith(true)
 

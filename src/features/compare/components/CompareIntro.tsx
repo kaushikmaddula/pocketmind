@@ -13,9 +13,9 @@ const EXAMPLES = [
 
 export function CompareIntro({ onExample }: { onExample(prompt: string): void }) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center gap-6 px-5 py-6">
+    <div className="mx-auto flex w-full max-w-md flex-1 animate-fade-up flex-col justify-center gap-6 px-5 py-6">
       <div className="flex flex-col items-center gap-2 text-center">
-        <span className="flex size-12 items-center justify-center rounded-full bg-surface-2 text-accent">
+        <span className="flex size-12 items-center justify-center rounded-full bg-surface text-text">
           <Columns3 className="size-6" aria-hidden />
         </span>
         <h1 className="text-[22px] leading-tight font-semibold tracking-tight">One prompt, several models</h1>
@@ -30,7 +30,7 @@ export function CompareIntro({ onExample }: { onExample(prompt: string): void })
             key={e.title}
             type="button"
             onClick={() => onExample(e.prompt)}
-            className="flex min-h-11 flex-col gap-0.5 rounded-2xl border border-border bg-surface px-3.5 py-3 text-left transition active:scale-[0.98] active:bg-surface-2"
+            className="flex min-h-11 flex-col gap-0.5 rounded-2xl border border-border bg-surface px-4 py-3 text-left transition active:scale-[0.98] active:bg-surface-2"
           >
             <span className="text-[15px] font-medium">{e.title}</span>
             <span className="line-clamp-2 text-[13px] leading-snug text-muted">{e.prompt}</span>

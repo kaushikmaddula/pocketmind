@@ -117,7 +117,7 @@ function Totals({ totals }: { totals: UsageTotals }) {
 function EmptyState({ hasOlder, onShowAll }: { hasOlder: boolean; onShowAll(): void }) {
   return (
     <div className="flex flex-col items-center gap-2 rounded-2xl bg-surface px-6 py-8 text-center">
-      <span className="mb-1 flex size-12 items-center justify-center rounded-full bg-surface-2 text-accent">
+      <span className="mb-1 flex size-12 items-center justify-center rounded-full bg-surface-2 text-text">
         <ChartColumn className="size-6" aria-hidden />
       </span>
       <h2 className="text-[17px] font-semibold">{hasOlder ? 'No usage in this period' : 'No usage yet'}</h2>

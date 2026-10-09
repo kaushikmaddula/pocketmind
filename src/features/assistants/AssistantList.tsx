@@ -12,7 +12,7 @@ export function AssistantAvatar({ emoji, size = 'md' }: { emoji: string; size?: 
     <span
       aria-hidden
       className={cn(
-        'flex shrink-0 items-center justify-center rounded-full bg-surface-2 leading-none select-none',
+        'flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-2 leading-none select-none',
         size === 'md' ? 'size-10 text-[22px]' : 'size-16 text-[34px]',
       )}
     >
@@ -37,7 +37,7 @@ export function AssistantList({ onOpen }: { onOpen(assistant?: Assistant): void 
         {mine.map((a) => (
           <AssistantRow key={a.id} assistant={a} onOpen={onOpen} />
         ))}
-        <ListRow icon={<Plus className="size-5" />} label={<span className="text-accent">New assistant</span>} chevron={false} onClick={() => onOpen()} />
+        <ListRow icon={<Plus className="size-5 text-accent" />} label={<span className="font-medium text-accent">New assistant</span>} chevron={false} onClick={() => onOpen()} />
       </ListGroup>
       {builtIns.length > 0 && (
         <ListGroup title="Built-in" footer="Built-ins are read-only. Duplicate one to make it your own.">
@@ -56,11 +56,11 @@ const AssistantRow = memo(function AssistantRow({ assistant, onOpen }: { assista
     <button
       type="button"
       onClick={() => onOpen(assistant)}
-      className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-surface-2/60 active:bg-surface-2"
+      className="flex min-h-16 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-text/4 active:bg-text/8"
     >
       <AssistantAvatar emoji={assistant.emoji} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[16px]">{assistant.name}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-[16px] leading-snug">{assistant.name}</span>
         <span className="truncate text-[13px] leading-snug text-muted">{firstLine(assistant.instructions) || 'No instructions'}</span>
         {assistant.modelKey && (
           <span className="flex min-w-0 items-center gap-1 text-[12px] text-muted">
@@ -69,7 +69,7 @@ const AssistantRow = memo(function AssistantRow({ assistant, onOpen }: { assista
           </span>
         )}
       </span>
-      <ChevronRight className="size-4 shrink-0 text-muted" />
+      <ChevronRight className="-mr-1 size-[18px] shrink-0 text-muted/70" aria-hidden />
     </button>
   )
 })

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 import { useLocation } from 'wouter'
 import { Pencil, Pin, PinOff, Trash } from 'lucide-react'
-import { Button, ListGroup, ListRow, Sheet, TextField, toast } from '@/components/ui'
+import { Button, ListRow, Sheet, TextField, toast } from '@/components/ui'
 import { db, deleteConversation } from '@/lib/db'
 import type { Conversation } from '@/lib/types'
 import { ConfirmSheet } from './ConfirmSheet'
@@ -65,8 +65,8 @@ export function ConversationActions({ conversation, sheet, onSheet, activeId }: 
   return (
     <>
       <Sheet open={sheet === 'menu'} onClose={close} title={conversation.title}>
-        <div className="px-2 pb-3">
-          <ListGroup>
+        <div className="px-4 pt-1 pb-3">
+          <div className="divide-y divide-text/8 overflow-hidden rounded-2xl bg-surface-2">
             <ListRow
               icon={pinned ? <PinOff className="size-5" /> : <Pin className="size-5" />}
               label={pinned ? 'Unpin' : 'Pin'}
@@ -75,13 +75,13 @@ export function ConversationActions({ conversation, sheet, onSheet, activeId }: 
             />
             <ListRow icon={<Pencil className="size-5" />} label="Rename" onClick={startRename} chevron={false} />
             <ListRow icon={<Trash className="size-5" />} label="Delete" danger onClick={() => onSheet('delete')} chevron={false} />
-          </ListGroup>
+          </div>
         </div>
       </Sheet>
 
       <Sheet open={sheet === 'rename'} onClose={close} title="Rename chat">
         <form
-          className="flex flex-col gap-3 px-4 pt-1 pb-4"
+          className="flex flex-col gap-3 px-4 pt-1 pb-3"
           onSubmit={(e) => {
             e.preventDefault()
             void saveTitle()

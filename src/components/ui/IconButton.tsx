@@ -16,10 +16,11 @@ export function IconButton({ label, icon, variant = 'ghost', size = 'md', classN
       aria-label={label}
       title={label}
       className={cn(
-        'inline-flex shrink-0 select-none items-center justify-center rounded-full transition active:scale-95 disabled:pointer-events-none disabled:opacity-40',
-        size === 'md' ? 'size-11' : 'size-9',
-        variant === 'ghost' && 'text-text hover:bg-surface-2',
-        variant === 'filled' && 'bg-surface-2 text-text hover:bg-border/60',
+        'relative inline-flex shrink-0 select-none items-center justify-center rounded-full transition-[background-color,opacity,transform] duration-150 active:scale-95 disabled:pointer-events-none disabled:opacity-40',
+        // small buttons keep a 44px touch target
+        size === 'md' ? 'size-11' : 'size-9 after:absolute after:-inset-1',
+        variant === 'ghost' && 'text-text hover:bg-text/6 active:bg-text/10',
+        variant === 'filled' && 'bg-surface-2 text-text hover:bg-text/10',
         variant === 'accent' && 'bg-accent text-accent-fg hover:opacity-90',
         className,
       )}

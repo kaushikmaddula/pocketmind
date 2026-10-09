@@ -12,21 +12,21 @@ interface FieldChrome {
 }
 
 const fieldBox =
-  'flex items-center gap-2 rounded-xl border bg-surface-2 px-3 transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/25'
+  'flex items-center gap-2 rounded-xl border bg-surface-2 px-3.5 transition-[border-color,box-shadow] duration-150 focus-within:border-accent/70 focus-within:ring-3 focus-within:ring-accent/15'
 
 function Chrome({ id, label, hint, error, children }: FieldChrome & { id: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       {label && (
-        <label htmlFor={id} className="px-1 text-sm font-medium text-muted">
+        <label htmlFor={id} className="px-1 text-[13px] font-medium text-muted">
           {label}
         </label>
       )}
       {children}
       {error ? (
-        <p className="px-1 text-sm text-danger">{error}</p>
+        <p className="px-1 text-[13px] leading-snug text-danger">{error}</p>
       ) : hint ? (
-        <p className="px-1 text-sm text-muted">{hint}</p>
+        <p className="px-1 text-[13px] leading-snug text-muted">{hint}</p>
       ) : null}
     </div>
   )
@@ -44,7 +44,7 @@ export function TextField({ label, hint, error, trailing, leading, className, id
         <input
           id={fieldId}
           aria-invalid={!!error || undefined}
-          className="h-11 min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-muted"
+          className="h-11 min-w-0 flex-1 bg-transparent text-text outline-none placeholder:text-muted [&::-webkit-search-cancel-button]:appearance-none"
           {...rest}
         />
         {trailing}
@@ -60,12 +60,12 @@ export function TextArea({ label, hint, error, className, id, rows = 4, ...rest 
   const fieldId = id ?? autoId
   return (
     <Chrome id={fieldId} label={label} hint={hint} error={error}>
-      <div className={cn(fieldBox, 'py-2', error ? 'border-danger' : 'border-transparent', className)}>
+      <div className={cn(fieldBox, 'py-2.5', error ? 'border-danger' : 'border-transparent', className)}>
         <textarea
           id={fieldId}
           rows={rows}
           aria-invalid={!!error || undefined}
-          className="min-w-0 flex-1 resize-none bg-transparent text-text outline-none placeholder:text-muted"
+          className="min-w-0 flex-1 resize-none bg-transparent leading-normal text-text outline-none placeholder:text-muted"
           {...rest}
         />
       </div>

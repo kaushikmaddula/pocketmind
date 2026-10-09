@@ -32,10 +32,10 @@ export function PwaPrompts() {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[55] flex justify-center px-4 pb-safe">
       <div
         role="status"
-        className="pointer-events-auto mb-3 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-surface py-2 pr-2 pl-4 shadow-xl"
+        className="pointer-events-auto mb-3 flex w-full max-w-md items-center gap-2 rounded-2xl border border-border bg-surface py-1.5 pr-1.5 pl-4 shadow-soft transition duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] starting:translate-y-4 starting:opacity-0"
       >
-        <RefreshCw className="size-5 shrink-0 text-accent" />
-        <p className="min-w-0 flex-1 text-[15px]">Update available</p>
+        <RefreshCw className="size-[18px] shrink-0 text-muted" aria-hidden />
+        <p className="min-w-0 flex-1 text-[15px] leading-snug">Update available</p>
         <Button variant="ghost" onClick={() => setNeedRefresh(false)}>
           Later
         </Button>

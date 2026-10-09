@@ -1,11 +1,10 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { useLocation } from 'wouter'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Bot, Brain, Columns3, Ellipsis, MessageSquare, Search, Settings, SquarePen } from 'lucide-react'
-import { Button, IconButton, Sheet, TextField } from '@/components/ui'
+import { Bot, Brain, CircleX, Columns3, Ellipsis, MessageSquare, Search, Settings, SquarePen } from 'lucide-react'
+import { IconButton, Sheet, TextField } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { db } from '@/lib/db'
-import { relativeTime } from '@/lib/format'
 import { useMemoryCount } from '@/lib/memory'
 import type { Conversation } from '@/lib/types'
 import { ConversationActions, type ConversationSheet } from './ConversationActions'
@@ -97,7 +96,7 @@ export function HistoryDrawer({ open, onClose, activeId }: HistoryDrawerProps) {
     body = (
       <nav aria-label="Chats" className="px-2 pb-3">
         {groups.map((group) => (
-          <section key={group.key} className="pt-3 first:pt-1">
+          <section key={group.key} className="pt-4 first:pt-2">
             <h3 className="px-3 pb-1 text-[13px] font-medium text-muted">{group.label}</h3>
             <ul>
               {group.items.map((c) => (
@@ -125,13 +124,10 @@ export function HistoryDrawer({ open, onClose, activeId }: HistoryDrawerProps) {
         open={open}
         onClose={close}
         side="left"
-        title="PocketMind"
+        ariaLabel="PocketMind"
         hideClose
         header={
-          <div className="flex flex-col gap-2">
-            <Button block icon={<SquarePen className="size-4" />} onClick={() => go('/')}>
-              New chat
-            </Button>
+          <div className="pt-3">
             <TextField
               type="search"
               aria-label="Search chats"
@@ -140,24 +136,30 @@ export function HistoryDrawer({ open, onClose, activeId }: HistoryDrawerProps) {
               autoComplete="off"
               enterKeyHint="search"
               onChange={(e) => setQuery(e.target.value)}
-              leading={<Search className="size-4 shrink-0 text-muted" />}
+              leading={<Search className="size-[18px] shrink-0 text-muted" />}
+              trailing={query ? <ClearButton onClick={() => setQuery('')} /> : undefined}
             />
           </div>
         }
         footer={
-          <div className="-my-1 grid grid-cols-2 gap-x-1">
-            <FooterLink
+          <div className="-mx-4 -mt-2 -mb-1 border-t border-border px-2 pt-1.5">
+            <NavRow icon={<Settings className="size-5" />} label="Settings" onClick={() => go('/settings')} />
+          </div>
+        }
+      >
+        {!query && (
+          <div className="flex flex-col px-2 pt-1 pb-2">
+            <NavRow icon={<SquarePen className="size-5" />} label="New chat" onClick={() => go('/')} />
+            <NavRow icon={<Bot className="size-5" />} label="Assistants" onClick={() => go('/assistants')} />
+            <NavRow icon={<Columns3 className="size-5" />} label="Compare" onClick={() => go('/compare')} />
+            <NavRow
               icon={<Brain className="size-5" />}
               label="Memory"
               detail={memoryCount ? String(memoryCount) : undefined}
               onClick={() => go('/memory')}
             />
-            <FooterLink icon={<Bot className="size-5" />} label="Assistants" onClick={() => go('/assistants')} />
-            <FooterLink icon={<Columns3 className="size-5" />} label="Compare" onClick={() => go('/compare')} />
-            <FooterLink icon={<Settings className="size-5" />} label="Settings" onClick={() => go('/settings')} />
           </div>
-        }
-      >
+        )}
         {body}
       </Sheet>
       <ConversationActions conversation={liveTarget} sheet={sheet} onSheet={setSheet} activeId={activeId} />
@@ -173,45 +175,115 @@ interface ConversationRowProps {
   onMore(conversation: Conversation): void
 }
 
+const LONG_PRESS_MS = 450
+
+/** Touch-and-hold (or right-click) opens the row's actions, like ChatGPT. */
+function useLongPress(onLongPress: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const start = useRef<{ x: number; y: number } | null>(null)
+  const fired = useRef(false)
+  const cancel = () => {
+    clearTimeout(timer.current)
+    start.current = null
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return {
+    fired,
+    handlers: {
+      onPointerDown: (e: PointerEvent) => {
+        fired.current = false
+        if (e.pointerType === 'mouse') return
+        start.current = { x: e.clientX, y: e.clientY }
+        timer.current = setTimeout(() => {
+          fired.current = true
+          start.current = null
+          navigator.vibrate?.(10)
+          onLongPress()
+        }, LONG_PRESS_MS)
+      },
+      onPointerMove: (e: PointerEvent) => {
+        const s = start.current
+        if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) cancel()
+      },
+      onPointerUp: cancel,
+      onPointerCancel: cancel,
+      onContextMenu: (e: MouseEvent) => {
+        e.preventDefault()
+        if (fired.current) return
+        cancel()
+        onLongPress()
+      },
+    },
+  }
+}
+
 const ConversationRow = memo(function ConversationRow({ conversation: c, active, snippet, onOpen, onMore }: ConversationRowProps) {
+  const { fired, handlers } = useLongPress(() => onMore(c))
   return (
     <li className="[contain-intrinsic-size:auto_44px] [content-visibility:auto]">
-      <div className={cn('flex items-center rounded-xl transition-colors', active ? 'bg-surface-2' : 'hover:bg-surface-2/60 active:bg-surface-2')}>
+      <div
+        className={cn(
+          'group flex items-center rounded-xl transition-colors duration-150',
+          active ? 'bg-text/8' : 'hover:bg-text/4 active:bg-text/8',
+        )}
+      >
         <button
           type="button"
           aria-current={active ? 'page' : undefined}
-          onClick={() => onOpen(c.id)}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-2 pl-3 text-left"
+          onClick={() => {
+            if (fired.current) {
+              fired.current = false
+              return
+            }
+            onOpen(c.id)
+          }}
+          {...handlers}
+          className="flex min-h-11 min-w-0 flex-1 items-center py-2 pl-3 text-left select-none [-webkit-touch-callout:none]"
         >
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className={cn('truncate text-[15px]', active && 'font-medium')}>{c.title}</span>
-            {snippet && <span className="truncate text-[13px] text-muted">{snippet}</span>}
+            <span className={cn('truncate text-[15px] leading-snug', active && 'font-medium')}>{c.title}</span>
+            {snippet && <span className="truncate text-[13px] leading-snug text-muted">{snippet}</span>}
           </span>
-          <span className="shrink-0 text-xs text-muted">{relativeTime(c.updatedAt)}</span>
         </button>
-        <IconButton label="Chat options" icon={<Ellipsis className="size-5 text-muted" />} onClick={() => onMore(c)} />
+        <IconButton
+          label="Chat options"
+          className={cn(
+            'text-muted',
+            !active && 'pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-visible:opacity-100',
+          )}
+          icon={<Ellipsis className="size-[18px]" />}
+          onClick={() => onMore(c)}
+        />
       </div>
     </li>
   )
 })
 
-function FooterLink({ icon, label, detail, onClick }: { icon: ReactNode; label: string; detail?: string; onClick(): void }) {
+function ClearButton({ onClick }: { onClick(): void }) {
+  return (
+    <button type="button" aria-label="Clear search" className="-mr-3.5 flex size-11 shrink-0 items-center justify-center text-muted" onClick={onClick}>
+      <CircleX className="size-[18px]" />
+    </button>
+  )
+}
+
+function NavRow({ icon, label, detail, onClick }: { icon: ReactNode; label: string; detail?: string; onClick(): void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-11 w-full min-w-0 items-center gap-2.5 rounded-xl px-2 text-left text-[15px] transition-colors hover:bg-surface-2/60 active:bg-surface-2"
+      className="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl px-3 text-left text-[15px] transition-colors duration-150 hover:bg-text/4 active:bg-text/8"
     >
-      <span className="shrink-0 text-muted">{icon}</span>
+      <span className="shrink-0 text-text">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {detail && <span className="shrink-0 text-sm text-muted">{detail}</span>}
+      {detail && <span className="shrink-0 text-[13px] text-muted tabular-nums">{detail}</span>}
     </button>
   )
 }
 
 function Empty({ icon, title, text }: { icon: ReactNode; title: string; text: string }) {
   return (
-    <div className="flex flex-col items-center gap-1.5 px-6 py-16 text-center">
+    <div className="flex flex-col items-center gap-1.5 px-6 py-12 text-center">
       <span className="mb-2 flex size-12 items-center justify-center rounded-full bg-surface-2 text-muted">{icon}</span>
       <p className="text-[15px] font-medium">{title}</p>
       <p className="text-sm text-muted">{text}</p>

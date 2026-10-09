@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button, toast } from '@/components/ui'
 import { PROVIDER_IDS, PROVIDERS, type ApiKeys, type ProviderId } from '@/lib/types'
+import { useKeyboardOpen } from '@/lib/viewport'
 import { ApiKeyField, GetKeyLink } from '@/features/settings/ApiKeyField'
 import { useKeyCheck, type KeyStatus } from '@/features/settings/useKeyCheck'
 import { finishOnboarding } from './finishOnboarding'
@@ -19,7 +20,7 @@ function KeyCard({ provider, onStatus }: { provider: ProviderId; onStatus(provid
         <GetKeyLink provider={provider} />
       </div>
       {provider === 'openrouter' && (
-        <p className="mb-1 inline-flex rounded-full bg-accent/15 px-2.5 py-0.5 text-[12px] font-medium text-accent">
+        <p className="mt-0.5 mb-1 inline-flex rounded-full bg-accent/15 px-2.5 py-0.5 text-[12px] font-medium text-accent">
           Recommended — one key, hundreds of models
         </p>
       )}
@@ -43,6 +44,7 @@ export function KeysStep({ onDone }: { onDone(): void }) {
   const [statuses, setStatuses] = useState<Partial<Record<ProviderId, KeyStatus>>>({})
   const [saving, setSaving] = useState(false)
   const [waiting, setWaiting] = useState(false)
+  const keyboardOpen = useKeyboardOpen()
   const onStatus = useCallback((p: ProviderId, s: KeyStatus) => setStatuses((prev) => ({ ...prev, [p]: s })), [])
 
   const validKeys: ApiKeys = {}
@@ -83,10 +85,10 @@ export function KeysStep({ onDone }: { onDone(): void }) {
         </div>
       </StepBody>
       <StepFooter>
-        <Button block loading={saving || waiting} disabled={validCount === 0 && !checking} onClick={() => setWaiting(true)}>
+        <Button block size="lg" loading={saving || waiting} disabled={validCount === 0 && !checking} onClick={() => setWaiting(true)}>
           {saving ? 'Loading models…' : 'Continue'}
         </Button>
-        {!saving && validCount === 0 && <p className="text-center text-[13px] text-muted">Connect at least one provider to continue.</p>}
+        {!saving && validCount === 0 && !keyboardOpen && <p className="text-center text-[13px] text-muted">Connect at least one provider to continue.</p>}
       </StepFooter>
     </>
   )

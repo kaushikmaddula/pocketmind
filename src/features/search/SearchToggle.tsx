@@ -10,7 +10,7 @@ export interface SearchToggleProps {
   model?: ModelInfo
 }
 
-/** Compact globe toggle for the composer toolbar. */
+/** ChatGPT-style "Search" pill for the composer toolbar; tinted while on. */
 export function SearchToggle({ enabled, onChange, model }: SearchToggleProps) {
   if (!model?.supportsWebSearch) return null
   return (
@@ -20,16 +20,18 @@ export function SearchToggle({ enabled, onChange, model }: SearchToggleProps) {
       aria-label="Web search"
       title={enabled ? 'Web search on' : 'Web search off'}
       onClick={() => onChange(!enabled)}
-      className="group flex h-11 min-w-11 shrink-0 select-none items-center justify-center"
+      className="group flex h-11 shrink-0 select-none items-center px-0.5"
     >
       <span
         className={cn(
-          'flex h-9 items-center justify-center gap-1.5 rounded-full text-sm font-medium transition group-active:scale-95',
-          enabled ? 'bg-accent/15 pl-2.5 pr-3 text-accent' : 'w-9 text-muted group-hover:bg-surface-2 group-hover:text-text',
+          'flex h-9 items-center gap-1.5 rounded-full border pr-3 pl-2.5 text-[14px] font-medium transition group-active:scale-95',
+          enabled
+            ? 'border-transparent bg-accent/15 text-accent'
+            : 'border-border text-muted group-hover:bg-surface-2 group-hover:text-text dark:border-surface-2',
         )}
       >
         <Globe className="size-[18px] shrink-0" aria-hidden />
-        {enabled && <span>Search</span>}
+        <span>Search</span>
       </span>
     </button>
   )

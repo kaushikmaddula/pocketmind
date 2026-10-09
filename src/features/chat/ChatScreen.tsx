@@ -16,12 +16,12 @@ import { adoptNewChat, useIsStreaming } from './chatStore'
 import { ChatSettingsSheet, type ChatPrefs } from './components/ChatSettingsSheet'
 import { ChatTopBar } from './components/ChatTopBar'
 import { Composer, type ComposerHandle } from './components/Composer'
-import { EmptyState } from './components/EmptyState'
+import { EmptyState, SuggestionRow } from './components/EmptyState'
 import { ImageViewer } from './components/ImageViewer'
 import { MessageList } from './components/MessageList'
 import { ScrollToBottomButton } from './components/ScrollToBottomButton'
 import { SetupCard, type SetupIssue } from './components/SetupCard'
-import { useAutoScroll } from './hooks/useAutoScroll'
+import { useChatScroll } from './hooks/useChatScroll'
 import { useKeyboardOpen } from '@/lib/viewport'
 import { useOnline } from './hooks/useOnline'
 import type { MessageActions, ViewerImage } from './messageActions'
@@ -63,14 +63,17 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [viewerImage, setViewerImage] = useState<ViewerImage | null>(null)
+  /** messages newer than this are new this visit (they animate in; history doesn't) */
+  const [openedAt] = useState(() => Date.now())
 
   const online = useOnline()
   const keyboardOpen = useKeyboardOpen()
   const streaming = useIsStreaming(conversationId)
   const scrollRef = useRef<HTMLElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const spacerRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<ComposerHandle>(null)
-  const { atBottom, scrollToBottom } = useAutoScroll(scrollRef, contentRef)
+  const { showScrollButton, scroller } = useChatScroll(scrollRef, contentRef, spacerRef, messages)
 
   /** new chat, or the one it just created while its row is still loading: keep showing the pre-send choices */
   const pending = !conversationId || (conversationId === createdId && conversation === undefined)
@@ -141,19 +144,19 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
       regenerate() {
         const m = readyModel()
         if (!m || !conversationId) return
-        scrollToBottom(false)
+        scroller.expectTurn()
         regenerate(conversationId, m).catch(() => toast("Couldn't regenerate", { kind: 'error' }))
       },
       continueReply(messageId) {
         const m = readyModel()
         if (!m || !conversationId) return
-        scrollToBottom(false)
+        scroller.expectContinue()
         continueReply(conversationId, messageId, m).catch(() => toast("Couldn't continue the reply", { kind: 'error' }))
       },
       editAndResend(messageId, text) {
         const m = readyModel()
         if (!m || !conversationId) return
-        scrollToBottom(false)
+        scroller.expectTurn()
         editAndResend(conversationId, messageId, text, m).catch(() => toast("Couldn't resend", { kind: 'error' }))
       },
       async remember(message) {
@@ -166,14 +169,14 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
       },
       openImage: setViewerImage,
     }
-  }, [conversationId, scrollToBottom])
+  }, [conversationId, scroller])
 
   const handleSend = useCallback(
     (text: string, attachments: Attachment[]) => {
       const { model, canChat, prefs, pendingAssistantId } = latest.current
       if (!model || !canChat) return
       const refocus = !!composerRef.current?.hasFocus()
-      scrollToBottom(false)
+      scroller.expectTurn()
       sendMessage({
         conversationId,
         model,
@@ -193,7 +196,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
         composerRef.current?.setText(text)
       })
     },
-    [conversationId, navigate, scrollToBottom],
+    [conversationId, navigate, scroller],
   )
 
   const handleStop = useCallback(() => {
@@ -247,6 +250,7 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
   const closeViewer = useCallback(() => setViewerImage(null), [])
   const openPicker = useCallback(() => setPickerOpen(true), [])
+  const pickSuggestion = useCallback((prompt: string) => composerRef.current?.setText(prompt), [])
 
   if (conversationId && conversation === null) return <Redirect to="/" replace />
 
@@ -268,27 +272,38 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
       />
 
       <div className="relative min-h-0 flex-1">
-        <main ref={scrollRef} className="h-full overflow-y-auto overscroll-contain">
-          <div ref={contentRef} className="flex min-h-full flex-col">
-            {showEmpty ? (
-              <EmptyState
-                modelName={model ? modelName : undefined}
-                imageModel={model?.kind === 'image'}
-                onSuggestion={(prompt) => composerRef.current?.setText(prompt)}
-                picker={pending ? <AssistantPicker selectedId={pendingAssistantId} onSelect={pickAssistant} /> : undefined}
-              >
-                {setupCard || undefined}
-              </EmptyState>
-            ) : (
-              <>
-                <MessageList messages={list} modelMap={modelMap} busy={streaming} canRemember={canRemember} actions={actions} />
-                {setupCard && <div className="px-4 pb-4">{setupCard}</div>}
-              </>
-            )}
+        <main ref={scrollRef} className="relative h-full overflow-y-auto overscroll-contain">
+          <div className="flex min-h-full flex-col">
+            {/* the scroll controller measures this (the real content) and sizes the spacer after it */}
+            <div ref={contentRef} className={showEmpty ? 'flex flex-1 flex-col' : undefined}>
+              {showEmpty ? (
+                <EmptyState
+                  imageModel={model?.kind === 'image'}
+                  picker={pending ? <AssistantPicker selectedId={pendingAssistantId} onSelect={pickAssistant} /> : undefined}
+                >
+                  {setupCard || undefined}
+                </EmptyState>
+              ) : (
+                <>
+                  <MessageList
+                    messages={list}
+                    modelMap={modelMap}
+                    busy={streaming}
+                    canRemember={canRemember}
+                    freshAfter={openedAt}
+                    actions={actions}
+                  />
+                  {setupCard && <div className="px-4 pb-4">{setupCard}</div>}
+                </>
+              )}
+            </div>
+            <div ref={spacerRef} className="shrink-0" aria-hidden />
           </div>
         </main>
-        <ScrollToBottomButton visible={!atBottom && !showEmpty} onClick={() => scrollToBottom()} />
+        <ScrollToBottomButton visible={showScrollButton && !showEmpty} onClick={scroller.scrollToBottom} />
       </div>
+
+      {showEmpty && !setupCard && !keyboardOpen && <SuggestionRow imageModel={model?.kind === 'image'} onPick={pickSuggestion} />}
 
       <Composer
         ref={composerRef}

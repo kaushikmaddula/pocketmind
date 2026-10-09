@@ -1,6 +1,6 @@
 const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/
 
-function isClosingFence(line: string, fence: string): boolean {
+export function isClosingFence(line: string, fence: string): boolean {
   const ch = fence[0] === '~' ? '~' : '`'
   return new RegExp(`^ {0,3}\\${ch}{${fence.length},}\\s*$`).test(line)
 }

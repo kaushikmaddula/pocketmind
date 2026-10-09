@@ -104,7 +104,7 @@ export function CompareScreen() {
         subtitle={ready ? `${slots.length} models` : undefined}
         right={
           prompt ? (
-            <Button variant="ghost" className="px-3 text-accent" onClick={startOver}>
+            <Button variant="ghost" className="font-semibold" onClick={startOver}>
               New
             </Button>
           ) : undefined

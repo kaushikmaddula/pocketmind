@@ -28,7 +28,7 @@ export function AttachMenu({ options, onPick, onClose }: AttachMenuProps) {
       <div
         role="menu"
         aria-label="Add attachment"
-        className="absolute bottom-full left-0 z-40 mb-2 w-52 rounded-2xl border border-border bg-surface p-1.5 shadow-xl"
+        className="animate-fade-up absolute bottom-full left-0 z-40 mb-2 w-52 rounded-2xl border border-border bg-bg p-1.5 shadow-soft dark:bg-surface"
       >
         {options.map((source) => {
           const { label, icon: Icon } = ITEMS[source]
@@ -38,7 +38,7 @@ export function AttachMenu({ options, onPick, onClose }: AttachMenuProps) {
               type="button"
               role="menuitem"
               onClick={() => onPick(source)}
-              className="flex h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition active:bg-surface-2 hover:bg-surface-2"
+              className="flex h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition active:bg-surface hover:bg-surface dark:active:bg-surface-2 dark:hover:bg-surface-2"
             >
               <Icon className="size-5 text-muted" />
               {label}

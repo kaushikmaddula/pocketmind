@@ -1,44 +1,64 @@
 import { useEffect, useRef, useState } from 'react'
-import { Brain, ChevronDown } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { thoughtDuration } from '../chatStore'
+import { healPartialMarkdown } from '../healMarkdown'
 import { Markdown } from './LazyMarkdown'
 
 interface ThinkingBlockProps {
+  messageId: string
   text: string
   streaming: boolean
-  /** the visible answer has started; the block collapses unless the user opened it */
+  /** the visible answer has started */
   answerStarted: boolean
 }
 
-export function ThinkingBlock({ text, streaming, answerStarted }: ThinkingBlockProps) {
+export function thoughtLabel(ms: number | undefined): string {
+  if (ms === undefined) return 'Thought process'
+  const seconds = Math.max(1, Math.round(ms / 1000))
+  if (seconds < 60) return `Thought for ${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = seconds % 60
+  return `Thought for ${minutes}m${rest ? ` ${rest}s` : ''}`
+}
+
+/** "Thinking" (shimmering) while reasoning streams, then a collapsed "Thought for Ns" row. Tap to read it. */
+export function ThinkingBlock({ messageId, text, streaming, answerStarted }: ThinkingBlockProps) {
   const thinking = streaming && !answerStarted
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
-  const open = userOpen ?? thinking
+  const [open, setOpen] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const el = bodyRef.current
-    if (el && thinking) el.scrollTop = el.scrollHeight
-  }, [text, thinking])
+    if (el && open && thinking) el.scrollTop = el.scrollHeight
+  }, [text, open, thinking])
 
   return (
     <div className="flex flex-col">
       <button
         type="button"
         aria-expanded={open}
-        onClick={() => setUserOpen(!open)}
-        className="-ml-2 flex h-11 w-fit items-center gap-1.5 rounded-xl px-2 text-[15px] text-muted transition active:bg-surface-2"
+        onClick={() => setOpen((v) => !v)}
+        className="group relative -ml-1 flex h-7 w-fit items-center gap-1 rounded-lg px-1 text-[15px] text-muted transition-colors after:absolute after:-inset-x-1 after:-inset-y-1.5 hover:text-text"
       >
-        <Brain className="size-4" aria-hidden />
-        <span className={cn(thinking && 'animate-pulse')}>{thinking ? 'Thinking…' : 'Thought process'}</span>
-        <ChevronDown className={cn('size-4 transition-transform duration-200', open && 'rotate-180')} aria-hidden />
+        {thinking ? (
+          <span className="text-shimmer font-medium" role="status">
+            Thinking
+          </span>
+        ) : (
+          <span>{thoughtLabel(thoughtDuration(messageId))}</span>
+        )}
+        <ChevronRight className={cn('size-4 transition-transform duration-200', open && 'rotate-90')} aria-hidden />
       </button>
       {open && (
         <div
           ref={bodyRef}
-          className={cn('mb-2 border-l-2 border-border pl-3 text-muted', thinking && 'max-h-48 overflow-y-auto overscroll-contain')}
+          className={cn(
+            'animate-fade-up mt-1.5 mb-2 border-l-2 border-border pl-3.5 text-muted',
+            thinking && 'max-h-48 overflow-y-auto overscroll-contain',
+          )}
         >
-          <Markdown text={text} className="markdown-sm" />
+          <Markdown text={thinking ? healPartialMarkdown(text) : text} className="markdown-sm" />
         </div>
       )}
     </div>

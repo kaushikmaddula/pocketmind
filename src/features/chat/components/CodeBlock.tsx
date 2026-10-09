@@ -32,9 +32,9 @@ export function CodeBlock({ node, children }: { node: HastElement | undefined; c
           type="button"
           onClick={() => copy(text())}
           aria-label={copied ? 'Copied' : 'Copy code'}
-          className="-mr-1 inline-flex h-9 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs text-muted transition active:bg-surface-2"
+          className="relative inline-flex h-8 min-w-11 items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted normal-case transition after:absolute after:-inset-y-1 after:inset-x-0 hover:text-text active:bg-surface-2"
         >
-          {copied ? <Check className="size-3.5 text-success" /> : <Copy className="size-3.5" />}
+          {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
           {copied ? 'Copied' : 'Copy'}
         </button>
       </div>

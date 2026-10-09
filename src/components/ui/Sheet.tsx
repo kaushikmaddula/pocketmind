@@ -20,11 +20,13 @@ export interface SheetProps {
   className?: string
   /** hide the built-in close button in the title bar */
   hideClose?: boolean
+  /** accessible name when there's no string title */
+  ariaLabel?: string
 }
 
-const EXIT_MS = 220
+const EXIT_MS = 300
 
-export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', header, footer, children, className, hideClose }: SheetProps) {
+export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', header, footer, children, className, hideClose, ariaLabel }: SheetProps) {
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -86,7 +88,7 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
   return createPortal(
     <div className="viewport-fixed z-50" role="presentation">
       <div
-        className={cn('absolute inset-0 bg-overlay transition-opacity duration-200', visible ? 'opacity-100' : 'opacity-0')}
+        className={cn('absolute inset-0 bg-overlay transition-opacity duration-300 ease-out', visible ? 'opacity-100' : 'opacity-0')}
         onClick={onClose}
         aria-hidden
       />
@@ -94,11 +96,12 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={typeof title === 'string' ? title : undefined}
+        aria-label={ariaLabel ?? (typeof title === 'string' ? title : undefined)}
         tabIndex={-1}
         style={dragStyle}
         className={cn(
-          'absolute flex flex-col bg-surface shadow-2xl outline-none transition-transform duration-200 ease-out',
+          // iOS-style sheet curve: quick start, long soft settle
+          'absolute flex flex-col bg-surface shadow-2xl outline-none transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform',
           side === 'bottom' &&
             cn(
               'inset-x-0 bottom-0 mx-auto max-h-[92%] w-full max-w-lg rounded-t-[22px] pb-safe',
@@ -106,7 +109,7 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
               visible ? 'translate-y-0' : 'translate-y-full',
             ),
           side === 'left' &&
-            cn('inset-y-0 left-0 w-[86%] max-w-sm pt-safe pb-safe', visible ? 'translate-x-0' : '-translate-x-full'),
+            cn('inset-y-0 left-0 w-[86%] max-w-[22rem] pt-safe pb-safe', visible ? 'translate-x-0' : '-translate-x-full'),
           className,
         )}
         onTouchStart={side === 'left' ? onTouchStart : undefined}
@@ -114,24 +117,24 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
         onTouchEnd={side === 'left' ? onTouchEnd : undefined}
       >
         {side === 'bottom' && (
-          <div className="flex shrink-0 justify-center pt-2 pb-1" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
-            <span className="h-1.5 w-10 rounded-full bg-border" />
+          <div className="flex shrink-0 justify-center pt-2 pb-1.5" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+            <span className="h-1 w-9 rounded-full bg-muted/40" />
           </div>
         )}
         {(title || !hideClose) && (
           <div
-            className="flex shrink-0 items-center gap-2 px-4 pt-1 pb-2"
+            className="flex min-h-11 shrink-0 items-center gap-3 pr-3 pb-2 pl-4"
             onTouchStart={side === 'bottom' ? onTouchStart : undefined}
             onTouchMove={side === 'bottom' ? onTouchMove : undefined}
             onTouchEnd={side === 'bottom' ? onTouchEnd : undefined}
           >
-            <div className="min-w-0 flex-1 truncate text-[17px] font-semibold">{title}</div>
-            {!hideClose && <IconButton label="Close" size="sm" variant="filled" icon={<X className="size-4" />} onClick={onClose} />}
+            <div className="min-w-0 flex-1 truncate text-[17px] leading-tight font-semibold">{title}</div>
+            {!hideClose && <IconButton label="Close" size="sm" variant="filled" icon={<X className="size-[18px]" />} onClick={onClose} />}
           </div>
         )}
         {header && <div className="shrink-0 px-4 pb-2">{header}</div>}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
-        {footer && <div className="shrink-0 border-t border-border px-4 py-3">{footer}</div>}
+        {footer && <div className="shrink-0 px-4 pt-2 pb-3">{footer}</div>}
       </div>
     </div>,
     document.body,

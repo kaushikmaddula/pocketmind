@@ -17,15 +17,15 @@ export function HeroStep({ onNext }: { onNext(): void }) {
           <img src="/logo.svg" alt="" width={96} height={96} className="size-24 drop-shadow-xl" />
           <h1 className="mt-6 text-[34px] leading-tight font-bold tracking-tight">PocketMind</h1>
           <p className="mt-2 text-[17px] text-muted">Every top model. Your keys. Your pocket.</p>
-          <ul className="mt-10 flex w-full max-w-xs flex-col gap-4 text-left">
+          <ul className="mt-10 flex w-full max-w-xs flex-col gap-5 text-left">
             {POINTS.map(({ icon: Icon, title, text }) => (
               <li key={title} className="flex items-center gap-3.5">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface text-accent">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface text-text">
                   <Icon className="size-5" />
                 </span>
-                <span className="flex flex-col">
-                  <span className="text-[16px] font-medium">{title}</span>
-                  <span className="text-[14px] text-muted">{text}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-[16px] leading-snug font-medium">{title}</span>
+                  <span className="text-[14px] leading-snug text-muted">{text}</span>
                 </span>
               </li>
             ))}
@@ -33,7 +33,7 @@ export function HeroStep({ onNext }: { onNext(): void }) {
         </div>
       </StepBody>
       <StepFooter>
-        <Button block onClick={onNext}>
+        <Button block size="lg" onClick={onNext}>
           Get started
         </Button>
       </StepFooter>

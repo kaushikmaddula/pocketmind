@@ -62,8 +62,8 @@ function AutoLockSheet({ open, lock, onClose }: { open: boolean; lock: LockSetti
   return (
     <Sheet open={open} onClose={onClose} title="Auto-lock">
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <p className="text-[15px] text-muted">Ask for the PIN when you come back after PocketMind has been in the background this long.</p>
-        <div role="radiogroup" aria-label="Auto-lock" className="divide-y divide-border overflow-hidden rounded-2xl bg-surface-2">
+        <p className="px-1 text-[15px] leading-snug text-muted">Ask for the PIN when you come back after PocketMind has been in the background this long.</p>
+        <div role="radiogroup" aria-label="Auto-lock" className="divide-y divide-text/8 overflow-hidden rounded-2xl bg-surface-2">
           {AUTO_LOCK_OPTIONS.map((o) => {
             const active = o.minutes === lock.autoLockMinutes
             return (
@@ -73,7 +73,7 @@ function AutoLockSheet({ open, lock, onClose }: { open: boolean; lock: LockSetti
                 role="radio"
                 aria-checked={active}
                 onClick={() => void choose(o.minutes)}
-                className="flex min-h-12 w-full items-center gap-3 px-4 py-2.5 text-left text-[16px] transition active:bg-border/40"
+                className="flex min-h-[52px] w-full items-center gap-3 px-4 py-2.5 text-left text-[16px] transition-colors duration-150 hover:bg-text/4 active:bg-text/8"
               >
                 <span className="min-w-0 flex-1">{o.label}</span>
                 {active && <Check className="size-5 shrink-0 text-accent" aria-hidden />}

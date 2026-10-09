@@ -1,6 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type Ref } from 'react'
 import { ArrowUp, Square } from 'lucide-react'
-import { IconButton } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { useFinePointer } from '@/features/chat/hooks/useMediaQuery'
 import { autoGrow, moveCaretToEnd } from '@/features/chat/textarea'
@@ -46,7 +45,17 @@ export function CompareComposer({ ref, modelCount, disabled, running, keyboardOp
     [],
   )
 
-  useLayoutEffect(() => autoGrow(textareaRef.current, MAX_INPUT_PX), [text])
+  useLayoutEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    // An empty box is one line. Chrome can still report the old text's scrollHeight right after clearing it.
+    if (!text) {
+      el.style.height = ''
+      el.style.overflowY = 'hidden'
+      return
+    }
+    autoGrow(el, MAX_INPUT_PX)
+  }, [text])
 
   const canSend = !!text.trim() && !disabled && !running
 
@@ -65,7 +74,12 @@ export function CompareComposer({ ref, modelCount, disabled, running, keyboardOp
 
   return (
     <div className={cn('mx-auto w-full max-w-3xl shrink-0 px-3 pt-1', !keyboardOpen && 'pb-safe')}>
-      <div className="mb-2 flex items-end gap-1 rounded-[26px] border border-border bg-surface p-1 transition-colors focus-within:border-accent/50">
+      <div
+        className={cn(
+          'flex items-end gap-1 rounded-[28px] border border-border bg-bg p-1 shadow-soft dark:border-transparent dark:bg-surface dark:shadow-none',
+          keyboardOpen ? 'mb-1.5' : 'mb-2',
+        )}
+      >
         <textarea
           ref={textareaRef}
           rows={1}
@@ -79,18 +93,19 @@ export function CompareComposer({ ref, modelCount, disabled, running, keyboardOp
           onKeyDown={onKeyDown}
           className="min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-[16px] leading-6 text-text outline-none placeholder:text-muted disabled:opacity-60"
         />
-        {running ? (
-          <IconButton label="Stop all" variant="filled" icon={<Square className="size-4 fill-current" />} onMouseDown={keepFocus} onClick={onStop} />
-        ) : (
-          <IconButton
-            label="Send to all"
-            variant="accent"
-            disabled={!canSend}
-            icon={<ArrowUp className="size-5" strokeWidth={2.5} />}
-            onMouseDown={keepFocus}
-            onClick={send}
-          />
-        )}
+        <button
+          type="button"
+          aria-label={running ? 'Stop all' : 'Send to all'}
+          title={running ? 'Stop all' : 'Send to all'}
+          disabled={!running && !canSend}
+          onMouseDown={keepFocus}
+          onClick={running ? onStop : send}
+          className="group flex size-11 shrink-0 items-center justify-center rounded-full disabled:cursor-default"
+        >
+          <span className="flex size-9 items-center justify-center rounded-full bg-text text-bg transition duration-150 group-active:scale-90 group-disabled:bg-surface-2 group-disabled:text-muted">
+            {running ? <Square className="size-3.5 fill-current" strokeWidth={0} /> : <ArrowUp className="size-5" strokeWidth={2.5} />}
+          </span>
+        </button>
       </div>
     </div>
   )

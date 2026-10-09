@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useLocation } from 'wouter'
-import { Screen } from '@/components/ui'
+import { ChevronLeft } from 'lucide-react'
+import { IconButton, Screen } from '@/components/ui'
 import { cn } from '@/lib/cn'
 import { HeroStep } from './HeroStep'
 import { InstallStep } from './InstallStep'
@@ -8,12 +9,21 @@ import { KeysStep } from './KeysStep'
 
 const STEPS = 3
 
-function StepDots({ step }: { step: number }) {
+function StepBar({ step, onBack }: { step: number; onBack?(): void }) {
   return (
-    <div className="flex h-12 shrink-0 items-center justify-center gap-1.5 pt-safe" aria-label={`Step ${step + 1} of ${STEPS}`} role="img">
-      {Array.from({ length: STEPS }, (_, i) => (
-        <span key={i} className={cn('h-1.5 rounded-full transition-all duration-200', i === step ? 'w-5 bg-accent' : 'w-1.5 bg-border')} />
-      ))}
+    <div className="shrink-0 pt-safe">
+      <div className="flex h-12 items-center px-2">
+        <div className="flex w-11 shrink-0">{onBack && <IconButton label="Back" icon={<ChevronLeft className="size-6" />} onClick={onBack} />}</div>
+        <div className="flex flex-1 items-center justify-center gap-1.5" aria-label={`Step ${step + 1} of ${STEPS}`} role="img">
+          {Array.from({ length: STEPS }, (_, i) => (
+            <span
+              key={i}
+              className={cn('h-1.5 rounded-full transition-all duration-300 ease-out', i === step ? 'w-5 bg-text' : 'w-1.5 bg-muted/40')}
+            />
+          ))}
+        </div>
+        <div className="w-11 shrink-0" />
+      </div>
     </div>
   )
 }
@@ -24,10 +34,10 @@ export function WelcomeScreen() {
 
   return (
     <Screen>
-      <StepDots step={step} />
+      <StepBar step={step} onBack={step === 1 ? () => setStep(0) : undefined} />
       <div
         key={step}
-        className="flex min-h-0 flex-1 flex-col transition duration-250 ease-out starting:translate-x-6 starting:opacity-0"
+        className="flex min-h-0 flex-1 flex-col transition duration-300 ease-[cubic-bezier(0.2,0.7,0.2,1)] starting:translate-x-4 starting:opacity-0"
       >
         {step === 0 && <HeroStep onNext={() => setStep(1)} />}
         {step === 1 && <KeysStep onDone={() => setStep(2)} />}

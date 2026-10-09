@@ -19,6 +19,7 @@ describe('messageUtils', () => {
     expect(metaLine('GPT-4o', { inputTokens: 1000, outputTokens: 234, costUsd: 0.0012 })).toBe('GPT-4o · $0.0012 · 1.2k tokens')
     expect(metaLine('GPT-4o', undefined, true)).toBe('GPT-4o · Stopped')
     expect(metaLine('GPT-4o', undefined, true, true)).toBe('GPT-4o · Interrupted')
+    expect(metaLine('GPT-4o', { inputTokens: 1000, costUsd: 0.0012 }, false, false, false)).toBe('GPT-4o · $0.0012')
   })
 
   it('merges usage and citations for continued replies', () => {

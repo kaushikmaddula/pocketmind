@@ -130,12 +130,12 @@ function ExportSheet({ open, onClose }: { open: boolean; onClose(): void }) {
       }
     >
       <div className="flex flex-col gap-3 px-4 pb-3">
-        <p className="text-[15px] text-muted">Saves your chats, attachments, memories, assistants, prompts and settings to a JSON file.</p>
+        <p className="px-1 text-[15px] leading-snug text-muted">Saves your chats, attachments, memories, assistants, prompts and settings to a JSON file.</p>
         <div className="overflow-hidden rounded-2xl bg-surface-2">
           <ListRow label="Include API keys" trailing={<Switch label="Include API keys" checked={includeKeys} onChange={setIncludeKeys} />} />
         </div>
         {includeKeys && (
-          <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[14px] text-danger">
+          <p role="alert" className="rounded-xl bg-danger/10 px-3.5 py-2.5 text-[14px] leading-snug text-danger">
             Anyone with this file can use your keys and spend your credits. Keep it somewhere private.
           </p>
         )}
