@@ -1,71 +1,57 @@
-// CONTRACT STUB — owned by the Providers agent. Keep these exported signatures exactly.
-import type { Attachment, ModelInfo, ProviderId, ReasoningEffort, Usage } from '../types'
+// CONTRACT — owned by the Providers agent. Keep these exported signatures exactly.
+import type { ModelInfo, ProviderId } from '../types'
+import { ProviderError, toProviderError } from './errors'
+import { finalizeModel, listDraftModels } from './listing'
+import { generateOpenAIImage, streamOpenAI, validateOpenAIKey } from './openai'
+import { generateOpenRouterImage, openRouterCredits, streamOpenRouter, validateOpenRouterKey } from './openrouter'
+import type { ChatRequest, ChatResult, KeyValidation, StreamCallbacks } from './types'
+import { lastUserText } from './util'
+import { generateXaiImage, streamXai, validateXaiKey } from './xai'
 
-export type ProviderErrorCode =
-  | 'invalid_key'
-  | 'insufficient_credits'
-  | 'rate_limited'
-  | 'model_unavailable'
-  | 'context_too_long'
-  | 'content_filtered'
-  | 'bad_request'
-  | 'network'
-  | 'aborted'
-  | 'unknown'
+export { ProviderError } from './errors'
+export type { ProviderErrorCode } from './errors'
+export type { ChatRequest, ChatRequestMessage, ChatResult, KeyValidation, StreamCallbacks } from './types'
 
-export class ProviderError extends Error {
-  readonly code: ProviderErrorCode
-  readonly provider: ProviderId
-  readonly status?: number
-  constructor(provider: ProviderId, code: ProviderErrorCode, message: string, status?: number) {
-    super(message)
-    this.name = 'ProviderError'
-    this.provider = provider
-    this.code = code
-    this.status = status
+/** Cheap authenticated call proving the key works. Never throws. */
+export async function validateKey(provider: ProviderId, apiKey: string): Promise<KeyValidation> {
+  const key = apiKey.trim()
+  if (!key) return { ok: false, code: 'invalid_key', error: 'Enter an API key' }
+  try {
+    switch (provider) {
+      case 'openrouter':
+        return await validateOpenRouterKey(key)
+      case 'openai':
+        return await validateOpenAIKey(key)
+      case 'xai':
+        return await validateXaiKey(key)
+    }
+  } catch (err) {
+    const e = toProviderError(provider, err)
+    return { ok: false, error: e.message, code: e.code }
   }
 }
 
-export interface ChatRequestMessage {
-  role: 'system' | 'user' | 'assistant'
-  content: string
-  /** only on user messages */
-  attachments?: Attachment[]
-}
-
-export interface ChatRequest {
-  model: ModelInfo
-  apiKey: string
-  messages: ChatRequestMessage[]
-  reasoningEffort?: ReasoningEffort
-  temperature?: number
-  maxOutputTokens?: number
-  signal?: AbortSignal
-}
-
-export interface StreamCallbacks {
-  onText(delta: string): void
-  onReasoning?(delta: string): void
-  onImage?(image: { mimeType: string; blob: Blob }): void
-}
-
-export interface ChatResult {
-  usage?: Usage
-  finishReason?: string
-}
-
-export type KeyValidation =
-  | { ok: true; creditsUsd?: number }
-  | { ok: false; error: string; code: ProviderErrorCode }
-
-/** Cheap authenticated call proving the key works. Never throws. */
-export async function validateKey(_provider: ProviderId, _apiKey: string): Promise<KeyValidation> {
-  throw new Error('not implemented')
-}
-
 /** Lists models available to this key, normalized to ModelInfo (not yet enriched). Throws ProviderError. */
-export async function listModels(_provider: ProviderId, _apiKey: string): Promise<ModelInfo[]> {
-  throw new Error('not implemented')
+export async function listModels(provider: ProviderId, apiKey: string): Promise<ModelInfo[]> {
+  try {
+    return (await listDraftModels(provider, apiKey.trim())).map(finalizeModel)
+  } catch (err) {
+    throw toProviderError(provider, err)
+  }
+}
+
+async function generateImage(req: ChatRequest, cb: StreamCallbacks): Promise<ChatResult> {
+  const { provider } = req.model
+  const prompt = lastUserText(req.messages)
+  if (!prompt) throw new ProviderError(provider, 'bad_request', 'Describe the image you want in your message.')
+  switch (provider) {
+    case 'openrouter':
+      return generateOpenRouterImage(req, prompt, cb)
+    case 'openai':
+      return generateOpenAIImage(req, prompt, cb)
+    case 'xai':
+      return generateXaiImage(req, prompt, cb)
+  }
 }
 
 /**
@@ -73,16 +59,43 @@ export async function listModels(_provider: ProviderId, _apiKey: string): Promis
  * (including kind === 'image' models, which emit onImage). Resolves with usage when done.
  * Throws ProviderError (code 'aborted' when req.signal aborts).
  */
-export async function streamChat(_req: ChatRequest, _cb: StreamCallbacks): Promise<ChatResult> {
-  throw new Error('not implemented')
+export async function streamChat(req: ChatRequest, cb: StreamCallbacks): Promise<ChatResult> {
+  const { provider } = req.model
+  try {
+    if (req.signal?.aborted) throw new ProviderError(provider, 'aborted', 'Stopped')
+    if (req.model.kind === 'image') return await generateImage(req, cb)
+    switch (provider) {
+      case 'openrouter':
+        return await streamOpenRouter(req, cb)
+      case 'openai':
+        return await streamOpenAI(req, cb)
+      case 'xai':
+        return await streamXai(req, cb)
+    }
+  } catch (err) {
+    throw toProviderError(provider, err, req.signal)
+  }
 }
 
 /** Non-streaming convenience for background tasks (titles, memory). Returns the full text. Throws ProviderError. */
-export async function completeText(_req: ChatRequest): Promise<string> {
-  throw new Error('not implemented')
+export async function completeText(req: ChatRequest): Promise<string> {
+  if (req.model.kind === 'image') {
+    throw new ProviderError(req.model.provider, 'bad_request', 'This task needs a text model, not an image model.')
+  }
+  let text = ''
+  await streamChat(req, {
+    onText(delta) {
+      text += delta
+    },
+  })
+  return text.trim()
 }
 
 /** Remaining OpenRouter credit in USD, or undefined if unknown. Never throws. */
-export async function getOpenRouterCredits(_apiKey: string): Promise<number | undefined> {
-  throw new Error('not implemented')
+export async function getOpenRouterCredits(apiKey: string): Promise<number | undefined> {
+  try {
+    return await openRouterCredits(apiKey.trim())
+  } catch {
+    return undefined
+  }
 }

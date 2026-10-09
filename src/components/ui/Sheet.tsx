@@ -30,6 +30,9 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
   const panelRef = useRef<HTMLDivElement>(null)
   const dragStart = useRef<number | null>(null)
   const [dragOffset, setDragOffset] = useState(0)
+  // Callers often pass an inline onClose; keep it in a ref so the open effect doesn't re-run (and steal focus) per render.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     if (open) {
@@ -46,7 +49,7 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
     const raf = requestAnimationFrame(() => setVisible(true))
     const previouslyFocused = document.activeElement as HTMLElement | null
     panelRef.current?.focus({ preventScroll: true })
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current()
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
@@ -56,7 +59,7 @@ export function Sheet({ open, onClose, title, side = 'bottom', size = 'auto', he
       document.body.style.overflow = prevOverflow
       previouslyFocused?.focus?.({ preventScroll: true })
     }
-  }, [mounted, open, onClose])
+  }, [mounted, open])
 
   if (!mounted) return null
 

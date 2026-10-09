@@ -1,0 +1,60 @@
+import { create } from 'zustand'
+import type { GeneratedImage } from '@/lib/types'
+
+/** In-memory view of a reply while it streams (Dexie only gets throttled flushes). */
+export interface LiveReply {
+  messageId: string
+  content: string
+  reasoning: string
+  images: GeneratedImage[]
+  /** final values written; kept briefly so the row doesn't flash stale Dexie content */
+  finished: boolean
+}
+
+interface ChatStoreState {
+  /** keyed by conversation id */
+  live: Record<string, LiveReply>
+  /** composer drafts keyed by conversation id ('new' for the new-chat screen) */
+  drafts: Record<string, string>
+}
+
+export const useChatStore = create<ChatStoreState>()(() => ({ live: {}, drafts: {} }))
+
+export function setLive(conversationId: string, reply: LiveReply): void {
+  useChatStore.setState((s) => ({ live: { ...s.live, [conversationId]: reply } }))
+}
+
+export function clearLive(conversationId: string, messageId: string): void {
+  const current = useChatStore.getState().live[conversationId]
+  if (!current || current.messageId !== messageId || !current.finished) return
+  useChatStore.setState((s) => {
+    const { [conversationId]: _removed, ...rest } = s.live
+    return { live: rest }
+  })
+}
+
+export function useLiveReply(conversationId: string, messageId: string): LiveReply | undefined {
+  return useChatStore((s) => {
+    const reply = s.live[conversationId]
+    return reply?.messageId === messageId ? reply : undefined
+  })
+}
+
+export function useIsStreaming(conversationId: string | undefined): boolean {
+  return useChatStore((s) => {
+    const reply = conversationId ? s.live[conversationId] : undefined
+    return !!reply && !reply.finished
+  })
+}
+
+export function getDraft(key: string): string {
+  return useChatStore.getState().drafts[key] ?? ''
+}
+
+export function setDraft(key: string, text: string): void {
+  useChatStore.setState((s) => {
+    if (text) return { drafts: { ...s.drafts, [key]: text } }
+    const { [key]: _removed, ...rest } = s.drafts
+    return { drafts: rest }
+  })
+}

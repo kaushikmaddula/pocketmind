@@ -1,0 +1,144 @@
+import { useCallback, useRef, useState, type ChangeEvent } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useLocation } from 'wouter'
+import { Download, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { Button, ListGroup, ListRow, Sheet, Spinner, Switch, toast } from '@/components/ui'
+import { BackupError, backupFileName, exportBackup, importBackup } from '@/lib/backup'
+import { db } from '@/lib/db'
+import { getSettings } from '@/lib/settings'
+import { syncCatalog } from './catalogSync'
+import { ConfirmSheet } from './ConfirmSheet'
+import { saveFile } from './saveFile'
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+
+export function DataSection() {
+  const [, navigate] = useLocation()
+  const chatCount = useLiveQuery(() => db.conversations.count(), [])
+  const [sheet, setSheet] = useState<'export' | 'deleteChats' | 'reset' | null>(null)
+  const [importing, setImporting] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const close = useCallback(() => setSheet(null), [])
+
+  const onImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setImporting(true)
+    try {
+      const before = JSON.stringify((await getSettings()).keys)
+      const r = await importBackup(file)
+      toast(`Imported ${plural(r.conversations, 'chat')}, ${plural(r.messages, 'message')}, ${plural(r.memories, 'memory', 'memories')}`, {
+        kind: 'success',
+      })
+      if (JSON.stringify((await getSettings()).keys) !== before) void syncCatalog()
+    } catch (err) {
+      toast(err instanceof BackupError ? err.message : 'Couldn’t import this backup.', { kind: 'error' })
+    } finally {
+      setImporting(false)
+    }
+  }
+
+  const deleteChats = async () => {
+    await db.transaction('rw', db.conversations, db.messages, async () => {
+      await db.messages.clear()
+      await db.conversations.clear()
+    })
+    toast('All chats deleted', { kind: 'success' })
+  }
+
+  const resetApp = async () => {
+    await db.transaction('rw', db.tables, async () => {
+      await Promise.all(db.tables.map((t) => t.clear()))
+    })
+    navigate('/welcome', { replace: true })
+  }
+
+  return (
+    <>
+      <ListGroup title="Data" footer="Backups include chats, attachments, memories and settings.">
+        <ListRow icon={<Download className="size-5" />} label="Export backup" onClick={() => setSheet('export')} />
+        <ListRow
+          icon={<Upload className="size-5" />}
+          label="Import backup"
+          description="Merges with what’s already here"
+          trailing={importing ? <Spinner className="size-5 text-muted" /> : undefined}
+          onClick={() => !importing && fileInput.current?.click()}
+        />
+        <ListRow
+          icon={<Trash2 className="size-5" />}
+          label="Delete all chats"
+          detail={chatCount ? String(chatCount) : undefined}
+          danger
+          onClick={() => setSheet('deleteChats')}
+        />
+        <ListRow icon={<RotateCcw className="size-5" />} label="Reset app" danger onClick={() => setSheet('reset')} />
+      </ListGroup>
+      <input ref={fileInput} type="file" accept=".json,application/json" className="hidden" onChange={onImportFile} />
+
+      <ExportSheet open={sheet === 'export'} onClose={close} />
+      <ConfirmSheet
+        open={sheet === 'deleteChats'}
+        onClose={close}
+        title="Delete all chats?"
+        message={`This permanently deletes ${plural(chatCount ?? 0, 'chat')} and their messages from this device. Memories and settings are kept.`}
+        confirmLabel="Delete all chats"
+        onConfirm={deleteChats}
+      />
+      <ConfirmSheet
+        open={sheet === 'reset'}
+        onClose={close}
+        title="Reset PocketMind?"
+        message="This deletes every chat, memory, setting and API key from this device. Export a backup first if you want to keep anything."
+        confirmLabel="Reset app"
+        onConfirm={resetApp}
+      />
+    </>
+  )
+}
+
+function ExportSheet({ open, onClose }: { open: boolean; onClose(): void }) {
+  const [includeKeys, setIncludeKeys] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const run = async () => {
+    setBusy(true)
+    try {
+      const blob = await exportBackup({ includeKeys })
+      const result = await saveFile(blob, backupFileName())
+      if (result === 'saved') {
+        toast('Backup exported', { kind: 'success' })
+        onClose()
+      }
+    } catch {
+      toast('Couldn’t export a backup.', { kind: 'error' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Export backup"
+      footer={
+        <Button block loading={busy} icon={<Download className="size-5" />} onClick={run}>
+          Export
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-3 px-4 pb-3">
+        <p className="text-[15px] text-muted">Saves your chats, attachments, memories and settings to a JSON file.</p>
+        <div className="overflow-hidden rounded-2xl bg-surface-2">
+          <ListRow label="Include API keys" trailing={<Switch label="Include API keys" checked={includeKeys} onChange={setIncludeKeys} />} />
+        </div>
+        {includeKeys && (
+          <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[14px] text-danger">
+            Anyone with this file can use your keys and spend your credits. Keep it somewhere private.
+          </p>
+        )}
+      </div>
+    </Sheet>
+  )
+}

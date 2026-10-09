@@ -1,5 +1,37 @@
-// PLACEHOLDER — owned by the Setup agent. Keep this exported signature exactly.
+import { useLocation } from 'wouter'
+import { ChevronLeft } from 'lucide-react'
+import { IconButton, Screen, ScreenBody, TopBar } from '@/components/ui'
+import { useSettings } from '@/lib/settings'
+import { AboutSection } from './AboutSection'
+import { AppearanceSection } from './AppearanceSection'
+import { DataSection } from './DataSection'
+import { KeysSection } from './KeysSection'
+import { MemorySection } from './MemorySection'
+import { ModelsSection } from './ModelsSection'
 
 export function SettingsScreen() {
-  return <div className="p-6">Settings</div>
+  const [, navigate] = useLocation()
+  const settings = useSettings()
+
+  return (
+    <Screen>
+      <TopBar
+        left={<IconButton label="Back" icon={<ChevronLeft className="size-6" />} onClick={() => navigate('/')} />}
+        title="Settings"
+      />
+      <ScreenBody className="px-4">
+        {settings && (
+          <div className="mx-auto flex max-w-xl flex-col gap-7 pt-2 pb-safe">
+            <KeysSection settings={settings} />
+            <ModelsSection settings={settings} />
+            <MemorySection settings={settings} />
+            <AppearanceSection settings={settings} />
+            <DataSection />
+            <AboutSection />
+            <div className="h-6" />
+          </div>
+        )}
+      </ScreenBody>
+    </Screen>
+  )
 }

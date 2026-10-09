@@ -1,0 +1,77 @@
+import { renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '@/lib/db'
+import { jsonResponse, mockFetch } from '@/lib/providers/__tests__/helpers'
+import { updateSettings } from '@/lib/settings'
+import { useModel, useModels } from '../index'
+import { fingerprintKeys } from '../fingerprint'
+import { resetPublicCatalogCache } from '../publicCatalog'
+
+beforeEach(async () => {
+  resetPublicCatalogCache()
+  await db.models.clear()
+  await db.meta.clear()
+  await db.settings.clear()
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+function openaiOnly(url: string): Response {
+  if (url === 'https://api.openai.com/v1/models') return jsonResponse({ data: [{ id: 'gpt-4o-mini', created: 1 }, { id: 'o3', created: 2 }] })
+  return jsonResponse({ data: [] })
+}
+
+describe('useModels', () => {
+  it('refreshes in the background when the cache is empty and exposes live models', async () => {
+    const keys = { openai: 'sk-test-0123456789abcdef' }
+    await updateSettings({ keys })
+    const calls = mockFetch(openaiOnly)
+    const { result } = renderHook(() => useModels())
+    await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4o-mini', 'openai:o3']))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.errors).toEqual({})
+    expect(calls.filter((c) => c.url === 'https://api.openai.com/v1/models')).toHaveLength(1)
+    expect((await db.meta.get('catalog'))?.keysFingerprint).toBe(fingerprintKeys(keys))
+  })
+
+  it('does not refresh a fresh cache with matching keys', async () => {
+    const keys = { openai: 'sk-test-fresh-0123456789' }
+    await updateSettings({ keys })
+    await db.models.put({
+      key: 'openai:gpt-4.1',
+      provider: 'openai',
+      id: 'gpt-4.1',
+      name: 'GPT-4.1',
+      inputModalities: ['text'],
+      outputModalities: ['text'],
+      supportsReasoning: false,
+      supportsTools: true,
+      kind: 'chat',
+    })
+    await db.meta.put({ id: 'catalog', fetchedAt: Date.now(), keysFingerprint: fingerprintKeys(keys) })
+    const calls = mockFetch(openaiOnly)
+    const { result } = renderHook(() => useModels())
+    await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4.1']))
+    await new Promise((r) => setTimeout(r, 20))
+    expect(calls).toHaveLength(0)
+  })
+
+  it('useModel looks up one model live', async () => {
+    const { result } = renderHook(() => useModel('xai:grok-4'))
+    expect(result.current).toBeUndefined()
+    await db.models.put({
+      key: 'xai:grok-4',
+      provider: 'xai',
+      id: 'grok-4',
+      name: 'Grok 4',
+      inputModalities: ['text'],
+      outputModalities: ['text'],
+      supportsReasoning: true,
+      supportsTools: true,
+      kind: 'chat',
+    })
+    await waitFor(() => expect(result.current?.name).toBe('Grok 4'))
+  })
+})

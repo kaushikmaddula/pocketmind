@@ -1,6 +1,54 @@
-// PLACEHOLDER — owned by the Setup agent. Keep this exported signature exactly.
+import { useEffect, useState } from 'react'
+import { useRegisterSW } from 'virtual:pwa-register/react'
+import { RefreshCw } from 'lucide-react'
+import { Button, toast } from '@/components/ui'
+// Eagerly loaded with App so `beforeinstallprompt` is captured before lazy screens mount.
+import './install'
+
+const UPDATE_CHECK_MS = 60 * 60 * 1000
 
 /** Mounted once in App: "Update available → Reload" prompt (virtual:pwa-register/react). */
 export function PwaPrompts() {
-  return null
+  const {
+    needRefresh: [needRefresh, setNeedRefresh],
+    offlineReady: [offlineReady, setOfflineReady],
+    updateServiceWorker,
+  } = useRegisterSW({
+    onRegisteredSW(_url, registration) {
+      if (registration) setInterval(() => void registration.update().catch(() => {}), UPDATE_CHECK_MS)
+    },
+  })
+  const [reloading, setReloading] = useState(false)
+
+  useEffect(() => {
+    if (!offlineReady) return
+    toast('PocketMind is ready to work offline', { kind: 'success' })
+    setOfflineReady(false)
+  }, [offlineReady, setOfflineReady])
+
+  if (!needRefresh) return null
+
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-[55] flex justify-center px-4 pb-safe">
+      <div
+        role="status"
+        className="pointer-events-auto mb-3 flex w-full max-w-md items-center gap-3 rounded-2xl border border-border bg-surface py-2 pr-2 pl-4 shadow-xl"
+      >
+        <RefreshCw className="size-5 shrink-0 text-accent" />
+        <p className="min-w-0 flex-1 text-[15px]">Update available</p>
+        <Button variant="ghost" onClick={() => setNeedRefresh(false)}>
+          Later
+        </Button>
+        <Button
+          loading={reloading}
+          onClick={() => {
+            setReloading(true)
+            void updateServiceWorker(true)
+          }}
+        >
+          Reload
+        </Button>
+      </div>
+    </div>
+  )
 }
