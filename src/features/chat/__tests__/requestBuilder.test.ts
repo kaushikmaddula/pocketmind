@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Attachment, Message } from '@/lib/types'
-import { buildContinuationMessages, buildRequestMessages, CONTINUE_PROMPT, OMITTED_ATTACHMENT_TEXT } from '../requestBuilder'
+import { buildContinuationMessages, buildRequestMessages, CONTINUE_PROMPT, OMITTED_ATTACHMENT_TEXT, WEB_SEARCH_POLICY } from '../requestBuilder'
 
 let seq = 0
 function msg(partial: Partial<Message> & Pick<Message, 'role'>): Message {
@@ -47,6 +47,30 @@ describe('buildRequestMessages', () => {
       model: textOnly,
     })
     expect(out.map((m) => `${m.role}:${m.content}`)).toEqual(['user:Q1', 'user:Q2', 'assistant:half an answer', 'user:Q3'])
+  })
+
+  it('appends the web-search policy to the system message when search is on', () => {
+    const out = buildRequestMessages({
+      systemPrompt: 'Be brief.',
+      memoryPrompt: null,
+      webSearch: true,
+      history: [msg({ role: 'user', content: 'Ok done' })],
+      model: textOnly,
+    })
+    expect(out[0]).toEqual({ role: 'system', content: `Be brief.\n\n${WEB_SEARCH_POLICY}` })
+    expect(out[0]?.content).toContain('DO NOT SEARCH')
+    expect(out[0]?.content).toContain('Ok done')
+  })
+
+  it('omits the web-search policy when search is off', () => {
+    const out = buildRequestMessages({
+      systemPrompt: 'Be brief.',
+      memoryPrompt: null,
+      webSearch: false,
+      history: [msg({ role: 'user', content: 'Hi' })],
+      model: textOnly,
+    })
+    expect(out).toEqual([{ role: 'system', content: 'Be brief.' }, { role: 'user', content: 'Hi' }])
   })
 
   it('keeps attachments the model can read and drops the rest', () => {
