@@ -66,17 +66,26 @@
   padding-bottom: var(--safe-bottom);
 }
 /* Pins a fixed element to the visible area. Keyboard closed: anchored to the layout viewport
-   edges (inset: 0) so a stale --vvh reading can never shrink the shell and leave a blank band
-   below it (the oversized white/black bar bug). Keyboard open: sized from the live
-   visual-viewport values so the shell sits exactly above the iOS keyboard. */
+   edges (inset: 0). Keyboard open: sized from the live visual-viewport values so the shell
+   sits exactly above the iOS keyboard. */
 @utility viewport-fixed {
   position: fixed;
   inset: 0;
-  /* iOS standalone sometimes reports the layout viewport shorter than the physical
-     screen (esp. after keyboard dismissal), leaving a tall blank band below the
-     shell. lvh / -webkit-fill-available track the real screen more reliably. */
-  min-height: 100lvh;
-  min-height: -webkit-fill-available;
+}
+/* Bottom dock (e.g. chat composer): pinned to the shell's bottom edge, outside the flex flow,
+   so it never depends on the shell's height. Safe-area padding comes from the dock content
+   itself (e.g. the Composer's pb-safe). */
+.viewport-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+}
+/* In-flow spacer reserving the dock's measured height so scroll content ends at the dock's top. */
+.dock-spacer {
+  flex-shrink: 0;
+  height: var(--dock-h, 0px);
 }
 /* Unlayered, so it wins over the @utility above regardless of cascade-layer order. */
 [data-keyboard='open'] .viewport-fixed {
