@@ -8,7 +8,7 @@ import { db, messagesFor } from '@/lib/db'
 import { contextMeter, outputCapFor, peekMemoryPrompt, warmAtStartup, warmProvider } from '@/lib/engine'
 import { rememberFromMessage } from '@/lib/memory'
 import { useSettings } from '@/lib/settings'
-import type { Assistant, Attachment, Message, ModelInfo } from '@/lib/types'
+import type { Assistant, Attachment, Message, ModelInfo, ReasoningEffort } from '@/lib/types'
 import { AssistantPicker } from '@/features/assistants/AssistantPicker'
 import { HistoryDrawer } from '@/features/history/HistoryDrawer'
 import { ModelPickerSheet } from '@/features/models/ModelPickerSheet'
@@ -251,6 +251,8 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
   )
 
   const setWebSearch = useCallback((enabled: boolean) => updatePrefs({ webSearch: enabled }), [updatePrefs])
+  const setEffort = useCallback((reasoningEffort: ReasoningEffort) => updatePrefs({ reasoningEffort }), [updatePrefs])
+  const composerEfforts = useMemo(() => (model?.supportsReasoning ? effortOptions(model) : []), [model])
 
   const selectModel = useCallback(
     (m: ModelInfo) => {
@@ -316,6 +318,9 @@ export function ChatScreen({ conversationId }: ChatScreenProps) {
             keyboardOpen={keyboardOpen}
             webSearch={!!prefs.webSearch}
             onWebSearchChange={setWebSearch}
+            effort={prefs.reasoningEffort ?? 'default'}
+            effortOptions={composerEfforts}
+            onEffortChange={setEffort}
             onSend={handleSend}
             onStop={handleStop}
           />

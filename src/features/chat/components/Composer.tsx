@@ -13,7 +13,7 @@ import {
   type Ref,
 } from 'react'
 import { ArrowUp, Plus, Square, TriangleAlert, WifiOff } from 'lucide-react'
-import type { Attachment, ModelInfo } from '@/lib/types'
+import type { Attachment, ModelInfo, ReasoningEffort } from '@/lib/types'
 import { cn } from '@/lib/cn'
 import { warmProvider } from '@/lib/engine/warm'
 import { newId } from '@/lib/id'
@@ -37,6 +37,7 @@ import { useFinePointer } from '../hooks/useMediaQuery'
 import { prepareImage } from '../imageResize'
 import { autoGrow, moveCaretToEnd } from '../textarea'
 import { AttachMenu } from './AttachMenu'
+import { ThinkingPicker } from './ThinkingPicker'
 import { AttachmentTray } from './AttachmentTray'
 
 /** ~8 lines of 24px text + vertical padding */
@@ -63,6 +64,11 @@ export interface ComposerProps {
   keyboardOpen: boolean
   webSearch: boolean
   onWebSearchChange(enabled: boolean): void
+  /** current thinking level ('default' = Auto) */
+  effort: ReasoningEffort
+  /** levels the model accepts; empty hides the thinking pill */
+  effortOptions: ReasoningEffort[]
+  onEffortChange(effort: ReasoningEffort): void
   onSend(text: string, attachments: Attachment[]): void
   onStop(): void
 }
@@ -101,6 +107,9 @@ export function Composer({
   keyboardOpen,
   webSearch,
   onWebSearchChange,
+  effort,
+  effortOptions,
+  onEffortChange,
   onSend,
   onStop,
 }: ComposerProps) {
@@ -352,6 +361,7 @@ export function Composer({
                 <SearchToggle enabled={webSearch} onChange={onWebSearchChange} model={model} />
               </span>
             )}
+            {!imageModel && <ThinkingPicker value={effort} options={effortOptions} onChange={onEffortChange} disabled={disabled} />}
             <span className="flex-1" aria-hidden />
             {streaming ? (
               <RoundButton label="Stop" icon={<Square className="size-3.5 fill-current" strokeWidth={0} />} onClick={onStop} />
