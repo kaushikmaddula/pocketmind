@@ -37,6 +37,24 @@ function useApplyTheme(theme: Theme | undefined) {
   }, [theme])
 }
 
+/** Encrypted cloud backup runs in the background (lazy-loaded, idle-deferred) while it's on. */
+function useCloudSync(code: string | undefined) {
+  useEffect(() => {
+    if (!code) return
+    let stop: (() => void) | undefined
+    let cancelled = false
+    import('@/features/sync/runtime')
+      .then((m) => {
+        if (!cancelled) stop = m.startSync()
+      })
+      .catch((e: unknown) => console.warn('cloud sync failed to start', e))
+    return () => {
+      cancelled = true
+      stop?.()
+    }
+  }, [code])
+}
+
 export function App() {
   const settings = useSettings()
   const [location] = useLocation()
@@ -44,6 +62,7 @@ export function App() {
   useEffect(() => {
     ensureBuiltInAssistants().catch((e: unknown) => console.warn('assistants seed failed', e))
   }, [])
+  useCloudSync(settings?.sync?.enabled ? settings.sync.code : undefined)
 
   if (!settings) return null
   if (!settings.onboarded && location !== '/welcome') return <Redirect to="/welcome" replace />

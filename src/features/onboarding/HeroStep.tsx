@@ -9,7 +9,7 @@ const POINTS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: EyeOff, title: 'No tracking', text: 'No analytics, no servers in between.' },
 ]
 
-export function HeroStep({ onNext }: { onNext(): void }) {
+export function HeroStep({ onNext, onRestore }: { onNext(): void; onRestore?(): void }) {
   return (
     <>
       <StepBody className="flex flex-col">
@@ -36,6 +36,11 @@ export function HeroStep({ onNext }: { onNext(): void }) {
         <Button block size="lg" onClick={onNext}>
           Get started
         </Button>
+        {onRestore && (
+          <Button block size="lg" variant="ghost" onClick={onRestore}>
+            Restore from cloud backup
+          </Button>
+        )}
       </StepFooter>
     </>
   )

@@ -6,6 +6,7 @@ import { toggleInspector } from '@/features/debug/LayoutInspector'
 import { APP_VERSION } from '@/lib/version'
 import { useSettings } from '@/lib/settings'
 import { LockSettingsSection } from '@/features/lock/LockSettingsSection'
+import { CloudBackupSection } from '@/features/sync/CloudBackupSection'
 import { AboutSection } from './AboutSection'
 import { AppearanceSection } from './AppearanceSection'
 import { DataSection } from './DataSection'
@@ -53,6 +54,7 @@ export function SettingsScreen() {
             <LockSettingsSection />
             <AppearanceSection settings={settings} />
             <MoreSection />
+            <CloudBackupSection settings={settings} />
             <DataSection />
             <AboutSection />
             <VersionFooter />

@@ -73,7 +73,8 @@ export async function exportBackup({ includeKeys }: { includeKeys: boolean }): P
       ] as const,
   )
   // The PIN lock is device-local: restoring it elsewhere could lock someone out.
-  const { keys, lock: _lock, ...rest } = settings
+  // The cloud-sync config holds the recovery code, which must never land in a plain backup file.
+  const { keys, lock: _lock, sync: _sync, ...rest } = settings
   const file: BackupFile = {
     app: APP,
     version: VERSION,

@@ -196,6 +196,18 @@ export interface Settings {
   routing?: RoutingPreference
   /** summarize old turns when a chat outgrows the context budget; undefined = on */
   autoCompact?: boolean
+  /** encrypted cloud backup; never included in backups or sync snapshots */
+  sync?: SyncSettings
+}
+
+export interface SyncSettings {
+  enabled: boolean
+  /** recovery code, canonical form: 26 Crockford base32 chars, no dashes */
+  code: string
+  /** random per install; tells this device's uploads apart from other installs' */
+  deviceId: string
+  /** ms epoch when cloud backup was turned on (or restored) with this code */
+  since: number
 }
 
 export interface LockSettings {
