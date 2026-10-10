@@ -69,7 +69,7 @@ function snapshot(): string[] {
     `screen ${screen.width}×${screen.height} · inner ${window.innerWidth}×${window.innerHeight}`,
     `docEl ${root.clientWidth}×${root.clientHeight} · scrollY ${r(window.scrollY)} · body.scrollTop ${r(document.body.scrollTop)}`,
     `vv ${r(vv?.width)}×${r(vv?.height)} · offTop ${r(vv?.offsetTop)} · pageTop ${r(vv?.pageTop)} · scale ${r(vv?.scale)}`,
-    `safe top ${insets.top} · bottom ${insets.bottom} · kb ${root.dataset.keyboard ?? '-'} · --vvh ${root.style.getPropertyValue('--vvh') || 'unset'}`,
+    `safe top ${insets.top} · bottom ${insets.bottom} · frame-gap ${root.style.getPropertyValue('--frame-gap') || '0'} · kb ${root.dataset.keyboard ?? '-'} · --vvh ${root.style.getPropertyValue('--vvh') || 'unset'}`,
     `shell top ${r(shell?.top)} bottom ${r(shell?.bottom)} h ${r(shell?.height)} (${shells.length})`,
     `dock top ${r(dock?.top)} bottom ${r(dock?.bottom)} h ${r(dock?.height)} · input bottom ${r(composer?.bottom)}`,
   ]

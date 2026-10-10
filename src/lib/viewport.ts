@@ -25,6 +25,25 @@ function setKeyboard(open: boolean) {
 
 let installed = false
 
+const isIOS = (): boolean =>
+  /\b(iPhone|iPad|iPod)\b/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+
+const isStandalone = (): boolean =>
+  (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia('(display-mode: standalone)').matches
+
+/**
+ * iOS 26 Home-Screen apps (with the black-translucent web-app markup) can get a native web-view frame that is
+ * short by the status-bar height: the page can't paint the strip below it, and the system fills it (with the
+ * launch-time background, see public/boot.js). With black-translucent the frame should equal the screen, so a
+ * shortfall in portrait is that bug. It's exposed as --frame-gap so the bottom safe-area padding (which the
+ * strip already covers) isn't added on top of it.
+ */
+function frameGap(): number {
+  if (!isIOS() || !isStandalone() || !window.matchMedia('(orientation: portrait)').matches) return 0
+  const gap = Math.round(screen.height - window.innerHeight)
+  return gap >= 16 && gap <= 120 ? gap : 0
+}
+
 /** Largest viewport height seen in the current orientation: the stable "keyboard closed" reference. */
 let fullHeight = 0
 
@@ -51,6 +70,8 @@ export function installViewportSync(): void {
     // the keyboard can only be open while an editable is focused; this also forces a clean
     // closed state right after send() blurs the composer, whatever stale height iOS reports
     const open = isEditable(document.activeElement) && fullHeight - height > 120
+    // measured only with the keyboard closed, where innerHeight reflects the web-view frame
+    if (!open) root.style.setProperty('--frame-gap', `${frameGap()}px`)
     if (open) {
       root.style.setProperty('--vvh', `${height}px`)
       root.style.setProperty('--vvt', `${Math.max(0, Math.round(vv.offsetTop))}px`)
@@ -78,6 +99,10 @@ export function installViewportSync(): void {
   window.addEventListener('orientationchange', () => {
     fullHeight = 0
     settle()
+  })
+  window.addEventListener('pageshow', settle)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') settle()
   })
   document.addEventListener('focusin', settle)
   document.addEventListener('focusout', () => {

@@ -4,7 +4,8 @@
 
 :root {
   /* bottom safe area; collapses while the on-screen keyboard covers it (see lib/viewport.ts) */
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  /* minus the iOS short-frame strip (lib/viewport.ts), which already sits below the home indicator line */
+  --safe-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - var(--frame-gap, 0px)));
 }
 [data-keyboard='open'] {
   --safe-bottom: 0px;
