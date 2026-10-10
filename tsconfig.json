@@ -18,5 +18,5 @@
     "types": ["vite/client", "vite-plugin-pwa/react", "vite-plugin-pwa/info"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "api", "vite.config.ts"]
 }
