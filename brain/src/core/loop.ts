@@ -261,7 +261,7 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
     else if (ctx.signal.aborted || (err instanceof BrainError && err.code === 'cancelled')) finishReason = 'cancelled'
     else throw err
   }
-  const result: LoopResult = { text: text.trim() ? text : text, citations, artifacts, imageIds, usage, model, steps, finishReason, transcript }
+  const result: LoopResult = { text, citations, artifacts, imageIds, usage, model, steps, finishReason, transcript }
   if (reasoning) result.reasoning = reasoning
   return result
 }

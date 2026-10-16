@@ -125,6 +125,8 @@ export async function attachmentResponse(db: Db, files: Files, id: Id): Promise<
       'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(att.name)}`,
       'Cache-Control': 'private, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      // An uploaded HTML/SVG file must never run script on the Brain's origin.
+      'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'",
     },
   })
 }

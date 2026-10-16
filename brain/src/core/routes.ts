@@ -238,11 +238,11 @@ async function diagnostics(core: BrainCore): Promise<Record<string, unknown>> {
   const timed = async (name: string, fn: () => Promise<unknown>) => {
     const t = Date.now()
     try {
-      out[name] = { ok: true, ms: Date.now() - t, ...((await fn()) as object) }
+      const data = (await fn()) as object
+      out[name] = { ok: true, ms: Date.now() - t, ...data }
     } catch (err) {
       out[name] = { ok: false, ms: Date.now() - t, error: err instanceof Error ? err.message.slice(0, 200) : String(err) }
     }
-    ;(out[name] as { ms: number }).ms = Date.now() - t
   }
   await Promise.all([
     timed('openrouter', async () => {

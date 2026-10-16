@@ -446,7 +446,7 @@ export interface RouteContext {
   waitUntil(p: Promise<unknown>): void
   /** aborts a run started with createRun()/chat (its ctx.signal fires); false if it isn't running */
   stopRun(runId: Id): boolean
-  /** marks a createRun() run finished so its SSE streams close (emitting a 'done' event does this too) */
+  /** marks a createRun() run finished so its SSE streams close (emitting a 'done' or 'error' event does this too) */
   finishRun(runId: Id): void
   timers: Timers
   now(): Date
