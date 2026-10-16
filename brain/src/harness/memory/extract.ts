@@ -168,9 +168,12 @@ export async function applyOps(
       ops.add.map((a) => a.text),
     ),
   ])
+  // wording this batch replaced or removed: an add repeating it would resurrect the old version
+  const superseded = new Set(out.removed.map((m) => textKey(m.text)))
   ops.update.forEach((u, i) => {
     const current = getMemory(db, u.id)
     if (!current || textKey(current.text) === textKey(u.text)) return
+    superseded.add(textKey(current.text))
     const vec = updateVecs[i]
     // an update that now duplicates another memory: keep the other one, drop this one
     const dup = findNearDuplicate(listMemories(db, { withEmbeddings: true }), vec, u.id)
@@ -182,6 +185,7 @@ export async function applyOps(
     if (next) out.updated.push(next)
   })
   for (const [i, a] of ops.add.entries()) {
+    if (superseded.has(textKey(a.text))) continue
     try {
       const vec = addVecs[i]
       const res = await saveMemory(
