@@ -1,5 +1,6 @@
 /** Vercel (access token): projects, deployments with state, build logs on failure, redeploy with approval. */
 import type { Db, Env, RunContext, Tool } from '../contracts'
+import { clip } from '../agents/lib/ctx'
 import { apiJson, argNum, argStr, gate, relTime, safeTool, truncate } from './lib'
 import { getSecret, isConnected } from './store'
 
@@ -133,7 +134,7 @@ export function formatDeployments(list: VDeployment[], now: number): string {
       const msg = d.meta?.githubCommitMessage?.split('\n')[0]
       const branch = d.meta?.githubCommitRef
       const err = d.errorMessage && FAILED_STATES.has(stateOf(d)) ? ` — ${d.errorMessage}` : ''
-      return `- ${d.name}: **${stateOf(d)}** ${d.target === 'production' ? '(production)' : '(preview)'} ${relTime(d.created, now)}${branch ? ` on \`${branch}\`` : ''}${msg ? ` "${truncate(msg, 70)}"` : ''} — ${d.uid} https://${d.url}${err}`
+      return `- ${d.name}: **${stateOf(d)}** ${d.target === 'production' ? '(production)' : '(preview)'} ${relTime(d.created, now)}${branch ? ` on \`${branch}\`` : ''}${msg ? ` "${clip(msg, 70)}"` : ''} — ${d.uid} https://${d.url}${err}`
     })
     .join('\n')
 }
