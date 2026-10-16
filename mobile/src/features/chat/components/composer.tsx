@@ -64,10 +64,6 @@ export function Composer({ convKey, busy, online, onSend, onStop, modelNames, on
   const input = useRef<ComponentRef<typeof TextInput>>(null)
 
   useEffect(() => {
-    setText(getDraft(convKey))
-  }, [convKey])
-
-  useEffect(() => {
     onReady?.({
       setText: (t) => {
         setText(t)
@@ -152,7 +148,7 @@ export function Composer({ convKey, busy, online, onSend, onStop, modelNames, on
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingBottom: 6 }} accessibilityRole="alert">
           <Icon name="wifi.slash" size={13} color={c.muted} />
           <AppText variant="caption" color="muted">
-            You're offline — messages send when you're back.
+            You’re offline — messages send when you’re back.
           </AppText>
         </View>
       ) : null}

@@ -16,7 +16,6 @@ const url = process.env.PM_BRAIN_URL
 const token = process.env.PM_BRAIN_TOKEN
 const run = url && token ? describe : describe.skip
 
-/* eslint-disable @typescript-eslint/no-require-imports */
 const nodeFetch = jest.requireActual('node-fetch') as (url: string, init: unknown) => Promise<{
   ok: boolean
   status: number

@@ -67,3 +67,28 @@ export function Banner({ icon = 'info.circle', text, actionLabel, onAction, tone
     </View>
   )
 }
+
+/**
+ * Four-state wrapper for a query: first load → spinner, failed first load → error with retry,
+ * otherwise the content (a refresh error shows as a banner above it).
+ */
+export function QueryBoundary<T>({
+  query,
+  children,
+  loadingLabel,
+}: {
+  query: { data: T | undefined; error: unknown; refetch: () => unknown }
+  children: (data: T) => ReactNode
+  loadingLabel?: string
+}) {
+  if (query.data === undefined) {
+    if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+    return <LoadingState label={loadingLabel} />
+  }
+  return (
+    <>
+      {query.error ? <Banner icon="exclamationmark.triangle" text={`Couldn't refresh. ${errorCopy(query.error)}`} actionLabel="Retry" onAction={() => void query.refetch()} /> : null}
+      {children(query.data)}
+    </>
+  )
+}

@@ -78,7 +78,7 @@ export function EmptyChat({
             Incognito chat
           </AppText>
           <AppText variant="callout" color="muted" center>
-            Memory isn't read or updated, and this chat isn't used for learning.
+            Memory isn’t read or updated, and this chat isn’t used for learning.
           </AppText>
         </View>
       ) : (

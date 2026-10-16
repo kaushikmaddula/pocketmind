@@ -63,19 +63,20 @@ function useOfflineQuery<T>(key: readonly unknown[], fetch: () => Promise<T>, re
       return data
     },
   })
-  const [cached, setCached] = useState<T | undefined>(undefined)
   const keyString = JSON.stringify(key)
+  // remembered with its key, so a value read for another chat is never shown
+  const [cachedEntry, setCached] = useState<{ key: string; value: T } | undefined>(undefined)
   useEffect(() => {
     let alive = true
-    setCached(undefined)
     read()
-      .then((value) => alive && value != null && setCached(value))
+      .then((value) => alive && value != null && setCached({ key: keyString, value }))
       .catch(() => {})
     return () => {
       alive = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyString])
+  const cached = cachedEntry?.key === keyString ? cachedEntry.value : undefined
   const data = query.data ?? cached
   return { data, fromCache: query.data === undefined && cached !== undefined, query }
 }

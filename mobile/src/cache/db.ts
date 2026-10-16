@@ -183,6 +183,7 @@ let shared: Cache | null = null
 /** App-wide cache on the device's SQLite database. */
 export function getCache(): Cache {
   if (shared) return shared
+  // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy: tests inject node:sqlite instead
   const SQLite = require('expo-sqlite') as typeof import('expo-sqlite')
   const db = SQLite.openDatabaseSync('pocketmind-cache.db')
   shared = new Cache({

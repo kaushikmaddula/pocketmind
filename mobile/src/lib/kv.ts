@@ -29,6 +29,8 @@ function getBackend(): Backend {
     return backend
   }
   try {
+    // loaded lazily so unit tests never touch the native SQLite module
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     require('expo-sqlite/localStorage/install')
     backend = (globalThis as unknown as { localStorage: Backend }).localStorage
   } catch {

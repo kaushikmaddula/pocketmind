@@ -4,8 +4,9 @@
  */
 import * as DocumentPicker from 'expo-document-picker'
 import { SaveFormat, ImageManipulator } from 'expo-image-manipulator'
+import { File } from 'expo-file-system'
 import * as ImagePicker from 'expo-image-picker'
-import { Alert, Linking } from 'react-native'
+import { Alert, Image, Linking } from 'react-native'
 import type { UploadFile } from '@/api/transport'
 
 export const MAX_IMAGE_SIDE = 1600
@@ -33,7 +34,6 @@ async function resize(asset: { uri: string; width: number; height: number; fileN
   const base = (asset.fileName ?? 'photo').replace(/\.[^.]+$/, '')
   let size = 0
   try {
-    const { File } = require('expo-file-system') as typeof import('expo-file-system')
     size = new File(result.uri).size ?? 0
   } catch {
     size = 0
@@ -78,7 +78,6 @@ export async function pickFiles(): Promise<{ files: UploadFile[]; skipped: strin
     }
     if (a.mimeType?.startsWith('image/')) {
       try {
-        const { Image } = require('react-native') as typeof import('react-native')
         const dims = await new Promise<{ width: number; height: number }>((resolve, reject) => Image.getSize(a.uri, (width, height) => resolve({ width, height }), reject))
         files.push(await resize({ uri: a.uri, ...dims, fileName: a.name }))
         continue

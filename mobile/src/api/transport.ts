@@ -105,10 +105,13 @@ export class HttpTransport implements Transport {
     deps?: { fetch?: FetchLike; readFile?: (uri: string) => Promise<Uint8Array> },
   ) {
     this.label = baseUrl.replace(/^https?:\/\//, '')
+    // lazy so tests can inject a fetch without loading the native module
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     this.fetchImpl = deps?.fetch ?? (require('expo/fetch').fetch as FetchLike)
     this.readFile =
       deps?.readFile ??
       (async (uri) => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
         const { File } = require('expo-file-system') as typeof import('expo-file-system')
         return new File(uri).bytes()
       })

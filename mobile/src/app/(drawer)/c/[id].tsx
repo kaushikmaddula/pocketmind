@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router'
-import { useCallback, useRef } from 'react'
+import { useCallback, useState } from 'react'
 import { ChatScreen } from '@/features/chat/chat-screen'
 
 /**
@@ -8,15 +8,15 @@ import { ChatScreen } from '@/features/chat/chat-screen'
  */
 export default function ChatRoute() {
   const { id = 'new', assistantId, projectId } = useLocalSearchParams<{ id: string; assistantId?: string; projectId?: string }>()
-  const session = useRef<{ key: string; ids: Set<string> }>({ key: id, ids: new Set([id]) })
-  if (!session.current.ids.has(id)) {
-    // a different chat was opened: new screen instance
-    session.current = { key: id, ids: new Set([id]) }
+  const [session, setSession] = useState<{ key: string; ids: string[] }>({ key: id, ids: [id] })
+  if (!session.ids.includes(id)) {
+    // a different chat was opened: start a new screen instance (React's "adjust state while rendering")
+    setSession({ key: id, ids: [id] })
   }
   const onKeyChange = useCallback((next: string) => {
-    session.current.ids.add(next)
+    setSession((s) => (s.ids.includes(next) ? s : { ...s, ids: [...s.ids, next] }))
     router.setParams({ id: next })
   }, [])
   // 'new' → local → real are one session (same key); opening another chat remounts
-  return <ChatScreen key={session.current.key} id={id} assistantId={assistantId} projectId={projectId} onKeyChange={onKeyChange} />
+  return <ChatScreen key={session.key} id={id} assistantId={assistantId} projectId={projectId} onKeyChange={onKeyChange} />
 }
