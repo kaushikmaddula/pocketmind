@@ -1,5 +1,6 @@
 /**
- * Live proofs (real GitHub, Vercel, OpenRouter, MCP). Skipped unless LIVE=1. Credentials are read here from the
+ * Live connector proofs (real GitHub, Vercel, MCP). Skipped unless LIVE=1. Model-backed flows (research, council,
+ * tasks, schedules, approvals) are proven end to end against the real core with test/agents/e2e/local-e2e.py. Credentials are read here from the
  * owner's local tools (gh CLI, Vercel CLI auth file, macOS Keychain) and never printed or written anywhere.
  *   LIVE=1 npx vitest run test/agents/live --testTimeout=600000
  */
@@ -10,13 +11,10 @@ vi.mock('../../../src/core/api', async () => (await import('../helpers/core')).f
 import type { Tool } from '../../../src/contracts'
 import { connectors } from '../../../src/connectors'
 import { cockpitData, cockpitMarkdown } from '../../../src/connectors/cockpit'
-import { runCouncil } from '../../../src/agents/council'
 import { describeCron, nextRuns, parseCron } from '../../../src/agents/cron'
 import { formatLocal, isoInZone } from '../../../src/agents/lib/time'
-import { runResearch } from '../../../src/agents/research'
-import { call, fakeRoute, fakeRun, testSettings } from '../helpers/fakes'
+import { call, fakeRoute, fakeRun } from '../helpers/fakes'
 import { childProcess, env, fs, os } from '../helpers/node'
-import { LiveModels, liveSearchTool } from './openrouter'
 
 const LIVE = env.LIVE === '1'
 const log = (title: string, body: unknown) => {
@@ -31,9 +29,6 @@ function ghToken(): string {
 }
 function vercelToken(): string {
   return (JSON.parse(fs.readFileSync(`${os.homedir()}/Library/Application Support/com.vercel.cli/auth.json`, 'utf8')) as { token: string }).token
-}
-function openrouterKey(): string {
-  return childProcess.execFileSync('security', ['find-generic-password', '-s', 'codex-openrouter-api-key', '-w']).toString().trim()
 }
 
 describe.skipIf(!LIVE)('LIVE connectors', () => {
@@ -100,67 +95,7 @@ describe.skipIf(!LIVE)('LIVE connectors', () => {
   })
 })
 
-describe.skipIf(!LIVE)('LIVE orchestration (real models via OpenRouter)', () => {
-  const settings = testSettings({
-    routing: {
-      chat: 'anthropic/claude-haiku-5.5',
-      quick: 'google/gemini-2.5-flash-lite',
-      coding: 'anthropic/claude-haiku-5.5',
-      research: 'google/gemini-2.5-flash-lite',
-      writing: 'anthropic/claude-haiku-5.5',
-      analysis: 'anthropic/claude-haiku-5.5',
-      vision: 'google/gemini-2.5-flash-lite',
-      image: 'google/gemini-2.5-flash-image',
-      math: 'anthropic/claude-haiku-5.5',
-      planning: 'google/gemini-2.5-flash-lite',
-    },
-    helperModel: 'google/gemini-2.5-flash-lite',
-    criticModel: 'openai/gpt-5-mini',
-  })
-
-  it('smallest call first: one completion', async () => {
-    const models = new LiveModels(openrouterKey())
-    const r = await models.complete({ model: 'google/gemini-2.5-flash-lite', feature: 'test', maxTokens: 20, messages: [{ role: 'user', content: 'Reply with exactly: pong' }] })
-    log('OpenRouter ping', { text: r.text, model: r.model, usage: r.usage })
-    expect(r.text.toLowerCase()).toContain('pong')
-  })
-
-  it('deep research: planner → parallel researchers (web) → streamed writer → critic', async () => {
-    const models = new LiveModels(openrouterKey())
-    const run = fakeRun({ models, settings, tools: [liveSearchTool(models)] })
-    const t0 = Date.now()
-    const out = await runResearch(run, { question: 'Which is cheaper to run per month in India in 2026 for a solo developer: Cloudflare Workers Paid or Vercel Pro? Give prices in USD and INR.', depth: 'quick', stream: true })
-    const streamed = run.events.filter((e) => e.type === 'text').length
-    log('research plan', out.questions)
-    log('research steps', [...run.steps.values()].map((s) => `${s.kind}/${s.name ?? ''} [${s.status}] ${s.title}${s.model ? ` (${s.model})` : ''}${s.costUsd ? ` $${s.costUsd.toFixed(4)}` : ''}`))
-    log('research answer', out.text)
-    log('research meta', { seconds: Math.round((Date.now() - t0) / 1000), sources: out.citations.length, streamedChunks: streamed, criticIssues: out.issues, costUsd: Number(models.spent.toFixed(4)), modelCalls: models.calls })
-    expect(out.text.length).toBeGreaterThan(200)
-    expect(streamed).toBeGreaterThan(1)
-  })
-
-  it('council: three models in parallel, judge merges and lists disagreements', async () => {
-    const models = new LiveModels(openrouterKey())
-    const run = fakeRun({ models, settings })
-    const q = 'I have ₹20 lakh. Should I prepay my 8.6% home loan or invest in a Nifty 50 index fund? Answer in under 120 words.'
-    const out = await runCouncil(run, {
-      messages: [
-        { role: 'system', content: 'You advise an Indian salaried software developer (new tax regime). Be specific and brief.' },
-        { role: 'user', content: q },
-      ],
-      question: q,
-      models: ['google/gemini-2.5-flash-lite', 'deepseek/deepseek-v4-flash', 'openai/gpt-5-mini'],
-      judgeModel: 'anthropic/claude-haiku-5.5',
-      stream: true,
-      maxTokens: 600,
-    })
-    log('council members', out.answers.map((a) => ({ model: a.model, error: a.error, costUsd: a.costUsd, preview: a.text.slice(0, 160) })))
-    log('council judged answer', out.text)
-    log('council meta', { costUsd: Number(models.spent.toFixed(4)), judge: out.model })
-    expect(out.answers.filter((a) => !a.error).length).toBeGreaterThanOrEqual(2)
-    expect(out.text).toMatch(/disagree/i)
-  })
-
+describe.skipIf(!LIVE)('LIVE schedule maths', () => {
   it('cron: next 3 runs in IST', () => {
     const now = Date.now()
     const tz = 'Asia/Kolkata'
