@@ -74,13 +74,32 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
       plugins: wantsWeb && !hasSearch ? [{ id: 'web', max_results: 5 }] : undefined,
       maxTokens: 4000,
     })
-    const costUsd = Math.max(meter.spent, loop.usage?.costUsd ?? 0)
     // core's loop stops "cleanly" (no throw) on budget/abort and reports it in finishReason
     if (loop.finishReason === 'cancelled' && ctx.signal.aborted) {
       step.fail('Stopped')
       throw new BrainError('cancelled', 'Stopped by the owner')
     }
     const overBudget = loop.finishReason === 'budget_exceeded' || (loop.finishReason === 'cancelled' && stop.signal.aborted)
+    // Some models end a tool-heavy run with an empty message (seen live on a watch). The work is in the transcript,
+    // so ask once more, tools declared but disabled, for the report.
+    if (!overBudget && !loop.text.trim() && loop.transcript.some((m) => m.role === 'tool')) {
+      const r = await child.models
+        .complete({
+          model,
+          messages: [...loop.transcript.filter((m) => !(m.role === 'assistant' && !m.content && !m.tool_calls?.length)), { role: 'user', content: 'Stop using tools. Write your report now from what you found above, in the format you were given.' }],
+          tools: tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
+          toolChoice: 'none',
+          feature: `agent:${spec.role}`,
+          maxTokens: 2500,
+          signal,
+        })
+        .catch(() => undefined)
+      if (r?.text.trim()) {
+        loop.text = r.text
+        loop.usage = { ...loop.usage, costUsd: (loop.usage?.costUsd ?? 0) + r.usage.costUsd }
+      }
+    }
+    const costUsd = Math.max(meter.spent, loop.usage?.costUsd ?? 0)
     step.update({ costUsd, model: loop.model || model })
     if (overBudget) {
       step.fail(`Stopped at its $${cap.toFixed(2)} budget`)

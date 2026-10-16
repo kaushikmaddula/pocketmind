@@ -72,6 +72,18 @@ describe('runAgent (subagents)', () => {
     expect(models.calls[0]?.plugins).toEqual([{ id: 'web', max_results: 5 }])
   })
 
+  it('asks once more for the report when the model ends a tool run with an empty message', async () => {
+    const models = new FakeModels((r) => {
+      if (r.toolChoice === 'none' && String(r.messages.at(-1)?.content).startsWith('Stop using tools')) return result('## Findings\n- ₹8,499 at the shop (https://shop.example/pi5)', { model: r.model })
+      if (!r.messages.some((m) => m.role === 'tool')) return result('', { model: r.model, toolCalls: [{ id: 'c1', type: 'function', function: { name: 'web_search', arguments: '{"q":"pi 5"}' } }] })
+      return result('', { model: r.model })
+    })
+    const ctx = fakeRun({ models, tools: [searchTool()] })
+    const r = await runAgent({ role: 'shopper', task: 'Price of Raspberry Pi 5 8GB' }, ctx)
+    expect(r.text).toContain('₹8,499')
+    expect(ctx.steps.get(r.stepId)?.status).toBe('done')
+  })
+
   it('stops at its dollar cap', async () => {
     let n = 0
     const models = new FakeModels((r) =>
