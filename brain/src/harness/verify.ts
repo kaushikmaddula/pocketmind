@@ -171,7 +171,8 @@ export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopR
       temperature: 0.3,
       reasoning: { effort: 'low', exclude: true },
     })
-    if (revised.trim().length < Math.min(80, text.length / 3)) return { ok: true, issues }
+    // an empty or cut-off rewrite is worse than the draft; a shorter one is often the fix (the draft was padded)
+    if (revised.trim().length < 12 || /^(i |sorry|as an ai)/i.test(revised.trim())) return { ok: true, issues }
     return { ok: false, issues, revised: revised.trim() }
   } catch (err) {
     warn('revision', err)
