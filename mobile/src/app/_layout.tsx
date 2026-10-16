@@ -1,18 +1,82 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { QueryClientProvider } from '@tanstack/react-query'
+import { Stack } from 'expo-router'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
+import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
+import { useEffect, useMemo } from 'react'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
+import { queryClient } from '@/api/queries'
+import { AppEffects } from '@/app-shell/app-effects'
+import { LockOverlay } from '@/app-shell/lock-overlay'
+import { ToastHost } from '@/components/toast'
+import { useConnection } from '@/state/connection'
+import { startLockWatch } from '@/state/lock'
+import { startNetworkWatch } from '@/state/network'
+import { applyThemePref, useTheme } from '@/theme'
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+void SplashScreen.preventAutoHideAsync()
+applyThemePref()
+startNetworkWatch()
+startLockWatch()
 
-SplashScreen.preventAutoHideAsync();
+export default function RootLayout() {
+  const { c, dark } = useTheme()
+  const status = useConnection((s) => s.status)
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+  useEffect(() => {
+    void useConnection.getState().boot()
+  }, [])
+
+  useEffect(() => {
+    if (status !== 'booting') void SplashScreen.hideAsync()
+  }, [status])
+
+  const navTheme = useMemo(() => {
+    const base = dark ? DarkTheme : DefaultTheme
+    return { ...base, colors: { ...base.colors, background: c.bg, card: c.bg, text: c.text, border: c.border, primary: c.accent, notification: c.accent } }
+  }, [dark, c])
+
+  // the splash stays up until we know whether a Brain is paired (no flash of the wrong screen)
+  if (status === 'booting') return null
+  const paired = status === 'ready'
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
-  );
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: c.bg }}>
+      <KeyboardProvider>
+        <QueryClientProvider client={queryClient}>
+          <ThemeProvider value={navTheme}>
+            <StatusBar style={dark ? 'light' : 'dark'} />
+            <Stack
+              screenOptions={{
+                headerStyle: { backgroundColor: c.bg },
+                headerTintColor: c.text,
+                headerTitleStyle: { color: c.text, fontSize: 17, fontWeight: '600' },
+                headerShadowVisible: false,
+                headerBackButtonDisplayMode: 'minimal',
+                contentStyle: { backgroundColor: c.bg },
+              }}
+            >
+              <Stack.Protected guard={paired}>
+                <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
+                <Stack.Screen name="model-picker" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, headerShown: false, contentStyle: { backgroundColor: c.surface } }} />
+                <Stack.Screen name="device-action/[id]" options={{ presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetGrabberVisible: true, headerShown: false, gestureEnabled: true, contentStyle: { backgroundColor: c.surface } }} />
+                <Stack.Screen name="select-text" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, title: 'Select text', contentStyle: { backgroundColor: c.surface }, headerStyle: { backgroundColor: c.surface } }} />
+                <Stack.Screen name="memory/edit" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, title: 'Memory', contentStyle: { backgroundColor: c.surface }, headerStyle: { backgroundColor: c.surface } }} />
+                <Stack.Screen name="image/[id]" options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade', contentStyle: { backgroundColor: '#000000' } }} />
+                <Stack.Screen name="artifact/[id]" options={{ presentation: 'modal', title: 'Artifact' }} />
+                <Stack.Screen name="device-result" options={{ headerShown: false, animation: 'none' }} />
+              </Stack.Protected>
+              <Stack.Protected guard={!paired}>
+                <Stack.Screen name="pair" options={{ headerShown: false }} />
+              </Stack.Protected>
+            </Stack>
+            {paired ? <AppEffects /> : null}
+            <ToastHost />
+            <LockOverlay />
+          </ThemeProvider>
+        </QueryClientProvider>
+      </KeyboardProvider>
+    </GestureHandlerRootView>
+  )
 }
