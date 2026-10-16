@@ -236,7 +236,6 @@ private actor AnswerCollector {
   private var text = ""
   private var conversationId: String?
   private var finished = false
-  private var error: PMBrainError?
 
   func apply(_ event: [String: Any]) throws -> Bool {
     switch event["type"] as? String {
@@ -252,8 +251,8 @@ private actor AnswerCollector {
       return true
     case "error":
       let failure = PMBrainError(code: event["code"] as? String ?? "internal", message: event["message"] as? String ?? "The Brain hit an error.")
+      // Keep a partial answer if one already streamed; otherwise surface the error to Siri.
       if text.isEmpty { throw failure }
-      error = failure
       finished = true
       return true
     default: break

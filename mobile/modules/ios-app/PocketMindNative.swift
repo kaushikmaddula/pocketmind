@@ -25,17 +25,34 @@ struct PMActivityState: Record {
   }
 }
 
+/// Running on-device streams by request id. Module functions run on different threads, so guard with a lock.
+private final class PMStreamRegistry: @unchecked Sendable {
+  private let lock = NSLock()
+  private var tasks: [String: Task<Void, Never>] = [:]
+
+  func set(_ id: String, _ task: Task<Void, Never>?) {
+    lock.lock(); defer { lock.unlock() }
+    tasks[id]?.cancel()
+    tasks[id] = task
+  }
+
+  func finish(_ id: String) {
+    lock.lock(); defer { lock.unlock() }
+    tasks[id] = nil
+  }
+}
+
 final class PocketMindNative: Module {
-  private var streams: [String: Task<Void, Never>] = [:]
+  private let streams = PMStreamRegistry()
 
   func definition() -> ModuleDefinition {
     Name("PocketMindNative")
 
     Events("onDeviceModelText", "onApprovalHandled")
 
-    OnCreate {
+    OnCreate { [weak self] in
       PMNotificationActions.shared.install()
-      PMNotificationActions.shared.onHandled = { [weak self] approvalId, decision, ok in
+      PMNotificationActions.shared.onHandled = { approvalId, decision, ok in
         self?.sendEvent("onApprovalHandled", ["approvalId": approvalId, "decision": decision, "ok": ok])
       }
     }
@@ -127,24 +144,26 @@ final class PocketMindNative: Module {
     }
 
     /// Streams text via `onDeviceModelText` events ({ requestId, text, done, error? }).
-    Function("onDeviceStream") { (requestId: String, prompt: String, options: PMGenerateOptions) in
+    Function("onDeviceStream") { [weak self] (requestId: String, prompt: String, options: PMGenerateOptions) in
+      guard let self else { return }
       let native = options.native
-      self.streams[requestId] = Task { [weak self] in
+      let emit: @Sendable ([String: Any]) -> Void = { [weak self] body in self?.sendEvent("onDeviceModelText", body) }
+      let registry = streams
+      registry.set(requestId, Task {
         do {
           let final = try await PMOnDeviceModel.stream(prompt, native) { text in
-            self?.sendEvent("onDeviceModelText", ["requestId": requestId, "text": text, "done": false])
+            emit(["requestId": requestId, "text": text, "done": false])
           }
-          self?.sendEvent("onDeviceModelText", ["requestId": requestId, "text": final, "done": true])
+          emit(["requestId": requestId, "text": final, "done": true])
         } catch {
-          self?.sendEvent("onDeviceModelText", ["requestId": requestId, "text": "", "done": true, "error": error.localizedDescription])
+          emit(["requestId": requestId, "text": "", "done": true, "error": error.localizedDescription])
         }
-        DispatchQueue.main.async { self?.streams[requestId] = nil }
-      }
+        registry.finish(requestId)
+      })
     }
 
-    Function("onDeviceCancel") { (requestId: String) in
-      self.streams[requestId]?.cancel()
-      self.streams[requestId] = nil
+    Function("onDeviceCancel") { [weak self] (requestId: String) in
+      self?.streams.set(requestId, nil)
     }
   }
 

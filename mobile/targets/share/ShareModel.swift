@@ -115,10 +115,11 @@ final class ShareModel: ObservableObject {
   }
 
   private func copyFile(_ provider: NSItemProvider, type: UTType, into folder: URL) async -> PMSharedFile? {
-    await withCheckedContinuation { continuation in
+    let suggestedName = provider.suggestedName
+    return await withCheckedContinuation { continuation in
       _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
         // The system deletes `url` when this handler returns, so copy synchronously here.
-        let file = url.flatMap { Self.copySync(fileAt: $0, into: folder, suggestedName: provider.suggestedName) }
+        let file = url.flatMap { Self.copySync(fileAt: $0, into: folder, suggestedName: suggestedName) }
         continuation.resume(returning: file)
       }
     }

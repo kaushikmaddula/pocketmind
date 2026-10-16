@@ -4,7 +4,7 @@ import SwiftUI
 import WidgetKit
 
 enum PMColor {
-  static let accent = Color("AccentColor")
+  static let accent = Color.accentColor
   static let surface = Color("PMSurface")
   static let text = Color("PMText")
   static let muted = Color("PMMuted")
@@ -89,6 +89,6 @@ struct PMNotConnected: View {
 extension View {
   /// iOS 17+ container background; uses the target's WidgetBackground colour (light + dark).
   func pmWidgetBackground() -> some View {
-    containerBackground(for: .widget) { Color("WidgetBackground") }
+    containerBackground(for: .widget) { Color("$widgetBackground") }
   }
 }

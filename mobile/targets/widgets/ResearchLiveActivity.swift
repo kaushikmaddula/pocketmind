@@ -9,7 +9,7 @@ struct ResearchLiveActivity: Widget {
     ActivityConfiguration(for: ResearchActivityAttributes.self) { context in
       ResearchBanner(attributes: context.attributes, state: context.state)
         .padding(16)
-        .activityBackgroundTint(Color("WidgetBackground"))
+        .activityBackgroundTint(Color("$widgetBackground"))
         .activitySystemActionForegroundColor(PMColor.text)
         .widgetURL(PMLink.task(context.attributes.taskId))
     } dynamicIsland: { context in

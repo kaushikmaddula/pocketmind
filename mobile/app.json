@@ -52,25 +52,33 @@
               "id": "new_chat",
               "title": "New chat",
               "icon": "symbol:square.and.pencil",
-              "params": { "link": "pocketmind://chat/new" }
+              "params": {
+                "link": "pocketmind://chat/new"
+              }
             },
             {
               "id": "ask_camera",
               "title": "Ask with camera",
               "icon": "symbol:camera",
-              "params": { "link": "pocketmind://camera" }
+              "params": {
+                "link": "pocketmind://camera"
+              }
             },
             {
               "id": "research",
               "title": "Research",
               "icon": "symbol:doc.text.magnifyingglass",
-              "params": { "link": "pocketmind://research/new" }
+              "params": {
+                "link": "pocketmind://research/new"
+              }
             },
             {
               "id": "approvals",
               "title": "Approvals",
               "icon": "symbol:checkmark.shield",
-              "params": { "link": "pocketmind://inbox" }
+              "params": {
+                "link": "pocketmind://inbox"
+              }
             }
           ]
         }
@@ -81,9 +89,16 @@
       "typedRoutes": true,
       "reactCompiler": true,
       "inlineModules": {
-        "watchedDirectories": ["modules/ios-app"]
+        "watchedDirectories": [
+          "modules/ios-app"
+        ]
       }
     },
-    "owner": "kaushik1004"
+    "owner": "kaushik1004",
+    "extra": {
+      "eas": {
+        "projectId": "7a9be5bb-61fe-4ec1-aca6-7e99a60b2dfc"
+      }
+    }
   }
 }
