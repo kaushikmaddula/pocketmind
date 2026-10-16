@@ -6,6 +6,7 @@ import type { MeResponse } from '@shared/protocol'
 import { create } from 'zustand'
 import { BrainClient } from '@/api/client'
 import { BrainError, toBrainError } from '@/api/errors'
+import { HybridTransport } from '@/api/hybrid-transport'
 import { HttpTransport, normaliseBaseUrl, type Transport } from '@/api/transport'
 import { getCache } from '@/cache/db'
 import { kv } from '@/lib/kv'
@@ -36,7 +37,15 @@ function makeTransport(url: string, token: string | null): Transport {
     const { MockTransport } = require('@/api/mock/mock-transport') as typeof import('@/api/mock/mock-transport')
     return new MockTransport()
   }
-  return new HttpTransport(url, token ?? '')
+  // real Brain, with the demo Brain filling in route families that aren't deployed yet
+  let demo: Transport | null = null
+  return new HybridTransport(new HttpTransport(url, token ?? ''), () => {
+    if (!demo) {
+      const { MockTransport } = require('@/api/mock/mock-transport') as typeof import('@/api/mock/mock-transport')
+      demo = new MockTransport()
+    }
+    return demo
+  })
 }
 
 export const useConnection = create<ConnectionState>((set, get) => ({
