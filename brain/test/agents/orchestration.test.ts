@@ -198,6 +198,10 @@ describe('deep research orchestration', () => {
     // the writer sees the harness profile
     const writer = (ctx.models as FakeModels).calls.find((c) => c.feature === 'research' && !c.responseSchema) as ModelRequest
     expect(writer.messages[0]).toEqual({ role: 'system', content: 'PROFILE: lives in Hyderabad' })
+    // the evidence travels in the transcript as tool messages, so the harness verifier can check claims against it
+    const tools = r.transcript.filter((m) => m.role === 'tool')
+    expect(tools).toHaveLength(4) // 3 researchers (the fake planner returns 3) + the numbered source list
+    expect(tools.at(-1)?.content).toMatch(/^\[1\] /)
   })
 })
 
@@ -265,5 +269,6 @@ describe('council', () => {
     const r = await agents.hooks.runDelegated(input, plan, ctx)
     expect(r.text).toBe('JUDGED')
     expect(models.calls.filter((c) => c.model.startsWith('p/'))).toHaveLength(3)
+    expect(r.transcript.filter((m) => m.role === 'tool').map((m) => (m.role === 'tool' ? m.content : ''))).toEqual(['from p/1', 'from p/2', 'from p/3'])
   })
 })
