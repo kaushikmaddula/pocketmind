@@ -24,7 +24,7 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 | web-housekeeping | `chore/housekeeping` | README, flaky test, Markdown chunk split, version sync, stale branches | **done, merged** (v1.3.1) |
 | brain-core | `feat/brain-core` | Worker, DO, run engine, model client, agent loop, conversations, attachments, usage, push, import, deploy | **done, merged**, live at https://pocketmind-brain.mks-easy2buy.workers.dev |
 | brain-harness | `feat/brain-harness` | prompts, profile + interview, memory, router, verify, style card, evals | started |
-| brain-tools | `feat/brain-tools` | web search/fetch, code, library, images, artifacts, utility tools | started |
+| brain-tools | `feat/brain-tools` | web search/fetch, code, library, images, artifacts, utility tools | **done, merged, deployed** (13 tools; no run_python — needs Workers Paid containers) |
 | brain-agents | `feat/brain-agents` | subagents, research, council, tasks, schedules, briefing, device actions, connectors | started |
 | mobile-app | `feat/mobile-app` | every screen, API client, cache, device actions | started |
 | mobile-native | `feat/mobile-native` | widgets, share extension, Siri/App Intents, push, quick actions, on-device model | started |
@@ -36,6 +36,7 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 4. Reference images for the native UI.
 
 ## Log
+- 2026-10-16: brain-tools merged + deployed: 13 tools, 220 brain tests. Live: RBI search+fetch, EMI via run_code, library by meaning, weather/FX/time, Diwali image, CSV/PDF reading. Deployed library ingest of a Wikipedia page → 100 chunks. Search order Exa → DuckDuckGo → Perplexity Sonar. Tools only fire once the real harness lists them.
 - 2026-10-16: web v1.3.1 merged (flaky PromptMenu/LockGate race fixed, Markdown chunk 595→223 KB, README, 8 merged branches deleted).
 - 2026-10-16: Vercel git deploys were BLOCKED (COMMIT_AUTHOR_REQUIRED): local commits had no git email. Repo now uses the GitHub noreply email; web deploys go through `vercel deploy --prod` from the main checkout.
 - 2026-10-16: brain-core merged: 61 tests; live chat, disconnect/resume, search, attachments, usage proven on the deployed Worker. R2 not enabled → files in SQLite. Default models picked from the live catalog (see brain/README.md).
