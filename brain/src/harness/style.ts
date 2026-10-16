@@ -39,7 +39,7 @@ export interface FeedbackRow {
   created_at: number
 }
 
-export const STYLE_SYSTEM_PROMPT = `You maintain a short style card for a personal AI assistant: rules about how its owner likes answers, learned from the owner's feedback. The card is added to every prompt, so every rule must be concrete, general enough to apply again, and phrased as an instruction ("Lead with the price in ₹, then the reasons", "No closing summaries").
+export const STYLE_SYSTEM_PROMPT = `You maintain a short style card for a personal AI assistant: rules about how its owner likes answers, learned from the owner's feedback. The card is added to every prompt, so every rule must be concrete, general enough to apply again, and phrased as an instruction ("Lead with the price, then the reasons", "No closing summaries").
 
 You get the current card and new feedback (question, the answer, 👍 or 👎, and the owner's reason when given).
 - 👎 with a reason: add or sharpen a rule that would have prevented it. If an existing rule conflicts, rewrite it.

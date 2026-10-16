@@ -168,7 +168,7 @@ export const harnessRoutes: Route[] = [
       const now = ctx.now().getTime()
       const conversation = createConversation(ctx.db, { title: 'About me' })
       appendMessage(ctx.db, { conversationId: conversation.id, role: 'assistant', text: question, status: 'complete' })
-      putInterview(ctx, { conversationId: conversation.id, startedAt: now, turns: 1 })
+      putInterview(ctx, { conversationId: conversation.id, startedAt: now })
       // a new interview after a finished one fills gaps; it is "done" again when the interviewer says so
       if (profile.interviewDone) putProfile(ctx, { ...profile, interviewDone: false })
       return json({ conversationId: conversation.id, created: true, question }, 201)

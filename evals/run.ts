@@ -18,6 +18,7 @@
  *
  * Flags: --mode a,b  --model <id> (offline modes)  --judge <id>  --ids a,b  --limit N  --concurrency N  --out name
  *        --with-memory (brain mode: not incognito, so memories are read — and the eval chats are learned from)
+ *        --seed-fixtures (brain mode, local Brain only: load the fixture profile + memories first)
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import type { Memory, MemoryKind, TaskType } from '../shared/protocol'
@@ -194,10 +195,38 @@ interface OfflineCtx {
 
 // ───────────────────────────── brain mode ─────────────────────────────
 
+const isLocal = (url: string | undefined) => !!url && /127\.0\.0\.1|localhost/.test(url)
+
+async function brainAuth(): Promise<{ url?: string; token?: string }> {
+  const url = process.env.BRAIN_URL?.replace(/\/$/, '')
+  // a local `wrangler dev` Brain uses the token evals/lib/dev-vars.mjs wrote
+  const token =
+    process.env.BRAIN_TOKEN ?? (isLocal(url) ? await readFile(new URL('../brain/.dev.vars.token', ROOT), 'utf8').then((t) => t.trim()).catch(() => undefined) : undefined)
+  return { ...(url ? { url } : {}), ...(token ? { token } : {}) }
+}
+
+/**
+ * --seed-fixtures: replaces a LOCAL Brain's profile and memories with the eval fixtures, so brain-mode scores are
+ * comparable with the offline modes. Refuses non-local URLs (it deletes all memories).
+ */
+async function seedBrain(fx: Awaited<ReturnType<typeof loadFixtures>>): Promise<void> {
+  const { url, token } = await brainAuth()
+  if (!url || !token) throw new Error('BRAIN_URL and BRAIN_TOKEN are required')
+  if (!isLocal(url)) throw new Error('--seed-fixtures only works on a local Brain (it deletes all memories)')
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(`${url}${path}`, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    if (!res.ok) throw new Error(`${method} ${path} → ${res.status}`)
+  }
+  await call('DELETE', '/v1/memories')
+  await call('PUT', '/v1/profile', { markdown: fx.profile, interviewDone: true })
+  await call('PUT', '/v1/style', { rules: [], examples: [] })
+  for (const m of fx.memories) await call('POST', '/v1/memories', m)
+  process.stdout.write(`seeded local Brain with the fixture profile + ${fx.memories.length} memories\n`)
+}
+
 /** Sends the question (after replaying any history turns) to the live Brain and collects the streamed answer. */
 async function answerBrain(q: Question, incognito: boolean): Promise<Answer> {
-  const url = process.env.BRAIN_URL?.replace(/\/$/, '')
-  const token = process.env.BRAIN_TOKEN
+  const { url, token } = await brainAuth()
   const t0 = Date.now()
   if (!url || !token) return { mode: 'brain', id: q.id, text: '', ms: 0, model: '', tools: [], error: 'BRAIN_URL and BRAIN_TOKEN are required' }
   let conversationId: string | undefined
@@ -401,6 +430,7 @@ async function main() {
   const offline: OfflineCtx = { client, fx, memVecs, now }
 
   const answers: Answer[] = []
+  if (modes.includes('brain') && a['seed-fixtures'] === 'true') await seedBrain(fx)
   for (const mode of modes) {
     process.stdout.write(`answering ${questions.length} questions in ${mode} mode…\n`)
     const got = await pool(questions, mode === 'brain' ? 2 : concurrency, (q) => (mode === 'brain' ? answerBrain(q, a['with-memory'] !== 'true') : answerOffline(mode, q, model, offline)))

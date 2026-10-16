@@ -215,7 +215,7 @@ describe('learnFromTurn / learnAndNotify', () => {
     const off = fakeRunContext({ settings: { autoLearn: false } })
     expect(await learnFromTurn(turn('I moved to Pune'), off)).toBeUndefined()
     const interview = fakeRunContext()
-    putInterview(interview, { conversationId: 'conv1', startedAt: now, turns: 1 })
+    putInterview(interview, { conversationId: 'conv1', startedAt: now })
     expect(await learnFromTurn(turn('I moved to Pune'), interview)).toBeUndefined()
     const small = fakeRunContext()
     expect(await learnFromTurn(turn('thanks!'), small)).toBeUndefined()

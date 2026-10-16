@@ -11,8 +11,6 @@ const INTERVIEW = 'interview'
 export interface InterviewState {
   conversationId: Id
   startedAt: number
-  /** questions asked so far (assistant turns in the interview chat) */
-  turns: number
 }
 
 type KvSource = { kv(namespace: string): Kv }

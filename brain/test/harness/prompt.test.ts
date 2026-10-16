@@ -191,7 +191,7 @@ describe('planTurn', () => {
 
   it('interview conversations get the interviewer persona and the profile tool', async () => {
     const ctx = fakeRunContext()
-    putInterview(ctx, { conversationId: 'conv1', startedAt: 0, turns: 1 })
+    putInterview(ctx, { conversationId: 'conv1', startedAt: 0 })
     const plan = await planTurn(turn('I build iOS apps, mainly PocketMind'), ctx)
     expect(plan.reason).toBe('About-me interview')
     expect(plan.tools).toEqual(['update_profile', 'remember'])
