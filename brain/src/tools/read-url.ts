@@ -178,10 +178,69 @@ async function readWithBrowser(ctx: ReadCtx, url: string, notes: string[]): Prom
   }
 }
 
+/**
+ * Video-model fallback. Flash-Lite ($0.10/M input, 1M context) bounds the worst case at ~$0.10 even when YouTube
+ * hides the length; Flash (3× the price; a 14-min talk cost $0.09 and took 90 s live) is only a fallback for
+ * videos known to be ≤ 20 min.
+ */
+export const VIDEO_MODEL_MAX_SEC = 60 * 60
+export const VIDEO_MODEL = 'google/gemini-2.5-flash-lite'
+
+async function transcribeWithVideoModel(ctx: ReadCtx, url: string, lengthSec?: number): Promise<string> {
+  const res = await ctx.models.complete({
+    model: VIDEO_MODEL,
+    fallbacks: lengthSec && lengthSec <= 20 * 60 ? ['google/gemini-2.5-flash'] : [],
+    feature: 'web_fetch',
+    maxTokens: 12_000,
+    temperature: 0,
+    reasoning: { maxTokens: 0 },
+    signal: ctx.signal,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Transcribe the speech in this video. Group it into paragraphs of about 30 seconds, each starting with its timestamp as [m:ss]. No commentary.' },
+          // OpenRouter's video input part (not in the shared ContentPart union yet)
+          { type: 'video_url', video_url: { url } } as never,
+        ],
+      },
+    ],
+  })
+  return res.text.trim()
+}
+
+/** "[3:15] text" paragraphs → transcript blocks */
+export function parseTimestamped(text: string): TranscriptLine[] {
+  const out: TranscriptLine[] = []
+  for (const m of text.matchAll(/\[(?:(\d+):)?(\d{1,2}):(\d{2})\]\s*([^[]+)/g)) {
+    out.push({ startSec: Number(m[1] ?? 0) * 3600 + Number(m[2]) * 60 + Number(m[3]), text: (m[4] ?? '').trim() })
+  }
+  return out
+}
+
 async function readYouTube(ctx: ReadCtx, id: string): Promise<ReadResult> {
   const t = await fetchTranscript(id, { signal: ctx.signal })
   const url = `https://www.youtube.com/watch?v=${id}`
   const head = [t.author ? `Channel: ${t.author}` : '', t.lengthSec ? `Length: ${Math.round(t.lengthSec / 60)} min` : ''].filter(Boolean).join(' · ')
+  if (!t.lines.length && (t.lengthSec ?? 0) <= VIDEO_MODEL_MAX_SEC) {
+    // YouTube often refuses caption downloads from Cloudflare IPs; Gemini can watch the video itself (~$0.007/min)
+    try {
+      const text = await transcribeWithVideoModel(ctx, url, t.lengthSec)
+      if (text) {
+        return {
+          url,
+          title: t.title,
+          kind: 'youtube',
+          text: `${head}\n\nTranscript (by a video model — may paraphrase):\n\n${text}`.trim(),
+          segments: parseTimestamped(text),
+          via: 'transcript',
+          notes: [`Captions unavailable (${t.unavailable ?? 'blocked'}); transcribed by ${VIDEO_MODEL}`],
+        }
+      }
+    } catch {
+      // fall through to description-only
+    }
+  }
   if (!t.lines.length) {
     const desc = t.description?.trim() ? `\n\nVideo description:\n${t.description.trim()}` : ''
     return {

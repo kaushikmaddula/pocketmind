@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { runSandboxed } from '../../src/tools/code/sandbox'
 import { runCode } from '../../src/tools/code/run-code'
@@ -73,6 +76,14 @@ describe('QuickJS sandbox', () => {
   it('caps console output', async () => {
     const r = await runSandboxed('for (let i = 0; i < 100000; i++) console.log("line " + i)', { maxLogChars: 2000 })
     expect(r.logs.join("\n").length).toBeLessThan(2600)
+  })
+})
+
+describe('vendored QuickJS wasm', () => {
+  it('matches the installed loader version byte for byte', () => {
+    const vendored = readFileSync(fileURLToPath(new URL('../../src/tools/code/quickjs.wasm', import.meta.url).href))
+    const installed = readFileSync(createRequire(import.meta.url).resolve('@jitl/quickjs-wasmfile-release-sync/wasm'))
+    expect(vendored.equals(installed)).toBe(true)
   })
 })
 

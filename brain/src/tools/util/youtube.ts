@@ -62,6 +62,8 @@ interface PlayerResponse {
 const CLIENTS = [
   { clientName: 'ANDROID', clientVersion: '20.10.38', androidSdkVersion: 30, userAgent: 'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip' },
   { clientName: 'IOS', clientVersion: '20.10.4', deviceModel: 'iPhone16,2', userAgent: 'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)' },
+  { clientName: 'TVHTML5_SIMPLY_EMBEDDED_PLAYER', clientVersion: '2.0', userAgent: 'Mozilla/5.0 (PlayStation; PlayStation 4/12.00) AppleWebKit/605.1.15 (KHTML, like Gecko)' },
+  { clientName: 'MWEB', clientVersion: '2.20250311.03.00', userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1' },
 ]
 
 /** Picks English manual captions, then English auto, then any manual, then anything. */
@@ -96,7 +98,7 @@ function decodeEntities(s: string): string {
 
 export async function fetchTranscript(id: string, opts: { signal?: AbortSignal; fetchImpl?: typeof fetch; lang?: string } = {}): Promise<YouTubeTranscript> {
   const f = opts.fetchImpl ?? fetch
-  const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000)
+  const signal = opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000)
   let player: PlayerResponse | undefined
   let lastReason = ''
   for (const client of CLIENTS) {
@@ -104,7 +106,8 @@ export async function fetchTranscript(id: string, opts: { signal?: AbortSignal; 
     try {
       const res = await f('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
         method: 'POST',
-        signal,
+        // one slow client must not eat the whole budget
+        signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]),
         headers: { 'content-type': 'application/json', 'user-agent': userAgent, 'accept-language': 'en' },
         body: JSON.stringify({ context: { client: { ...ctxClient, hl: 'en', gl: 'IN' } }, videoId: id, contentCheckOk: true, racyCheckOk: true }),
       })
@@ -131,7 +134,7 @@ export async function fetchTranscript(id: string, opts: { signal?: AbortSignal; 
     id,
     title: details?.title ?? (await oembedTitle(id, f, signal)) ?? `YouTube video ${id}`,
     author: details?.author,
-    lengthSec: details?.lengthSeconds ? Number(details.lengthSeconds) : undefined,
+    lengthSec: details?.lengthSeconds ? Number(details.lengthSeconds) : await watchPageLength(id, f, signal),
     description: details?.shortDescription,
   }
   const tracks = player?.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? []
@@ -144,6 +147,18 @@ export async function fetchTranscript(id: string, opts: { signal?: AbortSignal; 
   const body = res.ok ? await res.text() : ''
   const lines = body ? parseJson3(JSON.parse(body)) : []
   return { ...base, lines, language: track.languageCode, auto: track.kind === 'asr' }
+}
+
+/** Video length from the public watch page (used to decide whether the paid video-model fallback is affordable). */
+async function watchPageLength(id: string, f: typeof fetch, signal: AbortSignal): Promise<number | undefined> {
+  try {
+    const res = await f(`https://www.youtube.com/watch?v=${id}&hl=en`, { signal: AbortSignal.any([signal, AbortSignal.timeout(6000)]), headers: { 'user-agent': BROWSER_UA, 'accept-language': 'en' } })
+    if (!res.ok) return undefined
+    const m = /"lengthSeconds":"(\d+)"/.exec(await res.text())
+    return m ? Number(m[1]) : undefined
+  } catch {
+    return undefined
+  }
 }
 
 async function oembedTitle(id: string, f: typeof fetch, signal: AbortSignal): Promise<string | undefined> {

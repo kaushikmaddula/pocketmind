@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment, LibraryItem } from '../../../shared/protocol'
 import { tools } from '../../src/tools'
+import { needsTitle } from '../../src/tools/library/ingest'
 import { libraryRoutes, onLibraryTimer } from '../../src/tools/library/routes'
 import { insertItem, getItemRow } from '../../src/tools/library/store'
 import { readLibraryItem, searchLibrary } from '../../src/tools/library/tools'
@@ -85,6 +86,16 @@ describe('library routes + ingestion', () => {
     expect(item).toMatchObject({ status: 'ready', title: 'Sourdough guide', kind: 'url', source: 'https://blog.example/sourdough' })
     const s = await searchLibrary.run({ query: 'how often to feed the starter' }, ctx)
     expect(s.citations?.[0]?.url).toBe('https://blog.example/sourdough')
+  })
+
+  it('asks the summariser for a real title when the source only has a file name or id', async () => {
+    expect(needsTitle('1706.03762')).toBe(true)
+    expect(needsTitle('IMG_2041.pdf')).toBe(true)
+    expect(needsTitle('Car insurance notes')).toBe(false)
+    ctx.models.complete = fakeModels((req) => (JSON.stringify(req.messages).includes('First line') ? 'Title: "Attention Is All You Need"\n\nThe Transformer paper.' : 'x')).complete
+    const { json } = await post({ kind: 'text', title: 'scan_0042', text: 'We propose the Transformer, based solely on attention.' })
+    await rc.flush()
+    expect(getItemRow(ctx.db, json.id)).toMatchObject({ title: 'Attention Is All You Need', summary: 'The Transformer paper.' })
   })
 
   it('marks failures as error with the reason', async () => {

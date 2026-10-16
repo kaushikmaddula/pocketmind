@@ -147,7 +147,7 @@ export function toMarkdown(root: El, baseUrl: string): string {
     if (node.nodeType !== 1) return ''
     const tag = node.nodeName.toLowerCase()
     if (DROP.has(tag)) return ''
-    const kids = () => Array.from(node.childNodes).map(inline).join('')
+    const kids = () => joinInline(Array.from(node.childNodes), inline)
     switch (tag) {
       case 'br':
         return '\n'
@@ -293,7 +293,7 @@ export function toMarkdown(root: El, baseUrl: string): string {
         }
         let run: El[] = []
         const flush = () => {
-          const t = run.map(inline).join('').replace(/\s+/g, ' ').trim()
+          const t = joinInline(run, inline).replace(/\s+/g, ' ').trim()
           if (t) out.push(t)
           run = []
         }
@@ -333,6 +333,24 @@ const INLINE = new Set([
   'a', 'span', 'strong', 'b', 'em', 'i', 'code', 'img', 'br', 'time', 'small', 'label', 'abbr', 'cite', 'mark',
   'sup', 'sub', 'u', 's', 'q', 'kbd', 'var', 'font', 'wbr',
 ])
+
+/**
+ * Joins inline siblings. Adjacent elements with no whitespace between them (`<time>Oct 15</time><a>Title</a>` in
+ * card layouts) would run words together, so a space goes between two elements whose edges are both word-ish.
+ */
+function joinInline(nodes: El[], render: (n: El) => string): string {
+  let out = ''
+  let prevWasElement = false
+  for (const n of nodes) {
+    const s = render(n)
+    if (!s) continue
+    const isElement = n.nodeType === 1
+    if (prevWasElement && isElement && /[\p{L}\p{N}.,!?:;)\]*]$/u.test(out) && /^[\p{L}\p{N}[(*`]/u.test(s)) out += ' '
+    out += s
+    prevWasElement = isElement
+  }
+  return out
+}
 
 /** collapses blank-line runs and drops boilerplate one-word lines left by menus */
 function tidy(md: string): string {

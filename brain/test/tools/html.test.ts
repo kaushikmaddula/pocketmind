@@ -60,6 +60,13 @@ describe('listing pages fall back to the whole body', () => {
   })
 })
 
+describe('card layouts', () => {
+  it('keeps a space between adjacent inline elements', () => {
+    const html = `<html><body><main>${Array.from({ length: 6 }, (_, i) => `<div><time>October ${i + 1}, 2026</time><a href="/p/${i}">Post ${i} title here</a></div>`).join('')}</main></body></html>`
+    expect(htmlToMarkdown(html, 'https://blog.example/').markdown).toContain('October 2, 2026 [Post 1 title here](https://blog.example/p/1)')
+  })
+})
+
 describe('needsBrowser', () => {
   it('flags empty SPA shells and JS walls', () => {
     const spa = '<html><body><div id="root"></div><script src="/app.js"></script></body></html>'

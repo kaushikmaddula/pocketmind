@@ -63,8 +63,8 @@ export function chunkSegments(segments: { startSec: number; text: string }[]): C
   return out
 }
 
-export async function summarize(ctx: IngestCtx, title: string, chunks: Chunk[]): Promise<string | undefined> {
-  if (!chunks.length) return undefined
+export async function summarize(ctx: IngestCtx, title: string, chunks: Chunk[]): Promise<{ summary?: string; title?: string }> {
+  if (!chunks.length) return {}
   // opening + evenly spaced samples, so long documents are summarised as a whole, not just their first pages
   const picks = new Set<number>([0, 1, 2])
   const step = Math.max(1, Math.floor(chunks.length / 8))
@@ -80,22 +80,38 @@ export async function summarize(ctx: IngestCtx, title: string, chunks: Chunk[]):
   } catch {
     // default
   }
+  const wantTitle = needsTitle(title)
   try {
     const res = await ctx.models.complete({
       model,
       feature: 'library',
-      maxTokens: 350,
+      maxTokens: 400,
       temperature: 0.2,
       signal: ctx.signal,
       messages: [
         { role: 'system', content: 'You write short factual summaries of documents for a personal knowledge library. Plain text, no preamble.' },
-        { role: 'user', content: `Title: ${title}\n\nContent (excerpts):\n${sample}\n\nSummarise in 2–4 sentences: what this is and its key points, including notable names, numbers and dates.` },
+        {
+          role: 'user',
+          content:
+            `Title: ${title}\n\nContent (excerpts):\n${sample}\n\n` +
+            (wantTitle ? 'First line: "Title: " and a short descriptive title (max 10 words). Then a blank line, then the summary.\n' : '') +
+            'Summarise in 2–4 sentences: what this is and its key points, including notable names, numbers and dates.',
+        },
       ],
     })
-    return res.text.trim() || undefined
+    const text = res.text.trim()
+    if (!text) return {}
+    const m = wantTitle ? /^\s*\**Title:?\**\s*(.+)\n+/i.exec(text) : null
+    return m ? { title: m[1]?.replace(/["*]/g, '').trim().slice(0, 120), summary: text.slice(m[0].length).trim() || undefined } : { summary: text }
   } catch {
-    return undefined
+    return {}
   }
+}
+
+/** File names and ids ("1706.03762", "IMG_2041.pdf") make poor titles; the summariser proposes one instead. */
+export function needsTitle(title: string): boolean {
+  const t = title.trim()
+  return t.length < 4 || !/\s/.test(t) || /^(scan|img|document|file|untitled)[\s_-]*\d*/i.test(t)
 }
 
 export async function embedChunks(ctx: IngestCtx, title: string, chunks: Chunk[]): Promise<(Float32Array | undefined)[]> {
@@ -119,11 +135,11 @@ export async function ingestItem(ctx: IngestCtx, itemId: string): Promise<void> 
     if (!ex.chunks.length || !ex.chunks.some((c) => c.text.trim())) throw new Error('No readable text found')
     const dropped = Math.max(0, ex.chunks.length - MAX_CHUNKS)
     const chunks = ex.chunks.slice(0, MAX_CHUNKS)
-    const [vecs, summary] = await Promise.all([embedChunks(ctx, ex.title, chunks), summarize(ctx, ex.title, chunks)])
+    const [vecs, { summary, title }] = await Promise.all([embedChunks(ctx, ex.title, chunks), summarize(ctx, ex.title, chunks)])
     if (!getItemRow(ctx.db, itemId)) return // deleted while we worked
     const stored: NewChunk[] = chunks.map((c, i) => ({ text: c.text, page: c.page, startSec: c.startSec, embedding: vecs[i] }))
     storeChunks(ctx.db, itemId, stored, {
-      title: ex.title,
+      title: title || ex.title,
       summary: dropped ? `${summary ?? ''} (Only the first ${MAX_CHUNKS} sections were saved; the document is very long.)`.trim() : summary,
       size: ex.size,
       kind: ex.kind,

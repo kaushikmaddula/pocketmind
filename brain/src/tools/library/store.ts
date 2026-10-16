@@ -183,6 +183,9 @@ export function ftsQuery(q: string): string {
   return terms.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ')
 }
 
+/** bge-m3 cosine below this is unrelated text (measured: unrelated passages score ~0.3–0.42) */
+export const SEMANTIC_FLOOR = 0.42
+
 export interface Passage {
   chunk: ChunkRow
   item: ItemRow
@@ -209,7 +212,7 @@ export function searchChunks(db: Db, queryVec: Float32Array | undefined, query: 
         .map((r) => ({ id: r.id, s: cosine(queryVec, blobToVec(r.embedding as ArrayBuffer)) }))
         .sort((a, b) => b.s - a.s)
         .slice(0, 50)
-        .filter((r) => r.s > 0.35)
+        .filter((r) => r.s > SEMANTIC_FLOOR)
         .map((r) => r.id),
     )
   }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readUrl } from '../../src/tools/read-url'
 import { webFetch } from '../../src/tools/web-fetch'
-import { dohRoute, fakeCtx, fakeFetch, makePdf } from './helpers'
+import { dohRoute, fakeCtx, fakeFetch, fakeModels, makePdf } from './helpers'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -59,6 +59,25 @@ describe('readUrl routing', () => {
     expect(r.title).toBe('Budget 2026 explained')
     expect(r.text).toContain('[1:05] Income tax slabs changed')
     expect(r.segments?.length).toBe(2)
+  })
+
+  it('falls back to a video model when YouTube refuses captions (short videos only)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fakeFetch([
+        ['youtubei/v1/player', () => new Response('', { status: 403 })],
+        ['youtube.com/watch', (url) => new Response(`<script>var x = {"lengthSeconds":"${url.includes('long0000000') ? 7200 : 300}"}</script>`)],
+        ['oembed', () => Response.json({ title: 'Short talk' })],
+      ]),
+    )
+    const ctx = fakeCtx({ models: fakeModels((req) => (JSON.stringify(req.messages).includes('video_url') ? '[0:00] Hello there\n\n[0:30] Second part' : 'x')) })
+    const r = await readUrl(ctx, 'https://youtu.be/short000000')
+    expect(r.text).toContain('[0:30] Second part')
+    expect(r.segments).toEqual([{ startSec: 0, text: 'Hello there' }, { startSec: 30, text: 'Second part' }])
+    expect(r.notes[0]).toMatch(/transcribed by google\/gemini/)
+    const long = await readUrl(ctx, 'https://youtu.be/long0000000')
+    expect(long.text).toMatch(/No transcript is available/)
+    expect(ctx.models.calls.length).toBe(1)
   })
 
   it('blocks private addresses before any request', async () => {

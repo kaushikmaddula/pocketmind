@@ -1,0 +1,14 @@
+{
+  // Live harness for the tools module. Local only: `npx wrangler dev -c test/tools/live-worker/wrangler.jsonc --port 8789`
+  // (add --remote to run on Cloudflare's edge for real egress IPs + Browser Rendering). Never deployed.
+  "$schema": "../../../node_modules/wrangler/config-schema.json",
+  "name": "pocketmind-tools-live",
+  "main": "worker.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": { "bindings": [{ "name": "TOOLS_LIVE", "class_name": "ToolsLive" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ToolsLive"] }],
+  "ai": { "binding": "AI" },
+  "browser": { "binding": "BROWSER" }
+  // OPENROUTER_API_KEY comes from test/tools/live-worker/.dev.vars (gitignored)
+}
