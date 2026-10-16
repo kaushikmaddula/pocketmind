@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { render } from '@testing-library/react'
+import { render, waitFor } from '@testing-library/react'
 import { Markdown } from '../components/Markdown'
+import { isMathSettled } from '../math'
 
 function renderMd(text: string) {
   return render(<Markdown text={text} />).container
@@ -38,8 +39,27 @@ describe('Markdown', () => {
     expect(el.querySelector('td br')).not.toBeNull()
   })
 
-  it('renders math with KaTeX, including \\( \\) delimiters', () => {
+  it('loads extra code grammars on demand, by alias too', async () => {
+    const el = renderMd('```rs\nfn main() {}\n```')
+    expect(el.querySelector('.md-code-header')?.textContent).toContain('rs')
+    await waitFor(() => expect(el.querySelector('pre code .hljs-keyword')?.textContent).toBe('fn'))
+  })
+
+  it('leaves code in unknown languages plain', () => {
+    const el = renderMd('```klingon\nqapla\n```')
+    expect(el.querySelector('pre code')?.textContent).toBe('qapla\n')
+  })
+
+  it('does not load KaTeX for replies without math (prices, shell variables)', async () => {
+    renderMd('It costs $5 to $10.\n\n```bash\necho $HOME\n```')
+    await new Promise((r) => setTimeout(r, 20))
+    expect(isMathSettled()).toBe(false)
+  })
+
+  it('renders math with KaTeX, including \\( \\) delimiters', async () => {
     const el = renderMd('Inline \\(x^2\\) and $$\ny = mx + b\n$$')
-    expect(el.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2)
+    // until KaTeX has loaded, math shows as its source rather than as code
+    expect(el.querySelector('.md-code')).toBeNull()
+    await waitFor(() => expect(el.querySelectorAll('.katex').length).toBeGreaterThanOrEqual(2))
   })
 })

@@ -1,58 +1,76 @@
 /**
- * Core's public API for other modules (harness, tools, agents, connectors). STUB bodies — the brain-core agent
- * implements them in place, keeping these exact signatures. Modules must use these instead of touching core tables.
+ * Core's public API for other modules (harness, tools, agents, connectors). Modules must use these instead of
+ * touching core tables. Signatures are stable; additions are allowed.
  */
 import type { Attachment, Conversation, Id, Message, SearchHit } from '../../../shared/protocol'
 import type { ContentPart, Db, RunAgentLoop, RunContext } from '../contracts'
-
-const todo = (name: string): never => {
-  throw new Error(`core.${name}: not implemented yet`)
-}
+import { attachmentToContentWith, getAttachment as getAttachmentImpl, saveAttachment as saveAttachmentImpl } from './attachments'
+import * as conv from './conversations'
+import { runAgentLoopImpl } from './loop'
 
 /** The generic tool-calling loop (streams to the owner when opts.streamToOwner). */
-export const runAgentLoop: RunAgentLoop = async () => todo('runAgentLoop')
+export const runAgentLoop: RunAgentLoop = (ctx, opts) => runAgentLoopImpl(ctx, opts)
 
-export function getConversation(_db: Db, _id: Id): Conversation | undefined {
-  return todo('getConversation')
+export function getConversation(db: Db, id: Id): Conversation | undefined {
+  return conv.getConversation(db, id)
 }
 
-export function createConversation(_db: Db, _init: Partial<Conversation>): Conversation {
-  return todo('createConversation')
+export function createConversation(db: Db, init: Partial<Conversation>): Conversation {
+  return conv.createConversation(db, init)
 }
 
 /** Messages of the conversation's current branch (or the branch ending at `headMessageId`), oldest first. */
-export function listMessages(_db: Db, _conversationId: Id, _opts?: { headMessageId?: Id; limit?: number }): Message[] {
-  return todo('listMessages')
+export function listMessages(db: Db, conversationId: Id, opts?: { headMessageId?: Id; limit?: number }): Message[] {
+  return conv.listMessages(db, conversationId, opts)
 }
 
-export function getMessage(_db: Db, _id: Id): Message | undefined {
-  return todo('getMessage')
+export function getMessage(db: Db, id: Id): Message | undefined {
+  return conv.getMessage(db, id)
 }
 
 /** Inserts a message as the new head of its conversation; fills id/createdAt when missing. */
-export function appendMessage(_db: Db, _msg: Omit<Message, 'id' | 'createdAt'> & { id?: Id; createdAt?: number }): Message {
-  return todo('appendMessage')
+export function appendMessage(db: Db, msg: Omit<Message, 'id' | 'createdAt'> & { id?: Id; createdAt?: number }): Message {
+  return conv.appendMessage(db, msg)
 }
 
-export function updateMessage(_db: Db, _id: Id, _patch: Partial<Message>): void {
-  todo('updateMessage')
+export function updateMessage(db: Db, id: Id, patch: Partial<Message>): void {
+  conv.updateMessage(db, id, patch)
 }
 
 /** Keyword (FTS5) search over all messages, best first. */
-export function searchMessages(_db: Db, _q: string, _limit?: number): SearchHit[] {
-  return todo('searchMessages')
+export function searchMessages(db: Db, q: string, limit?: number): SearchHit[] {
+  return conv.searchMessages(db, q, limit)
 }
 
-export function getAttachment(_db: Db, _id: Id): Attachment | undefined {
-  return todo('getAttachment')
+export function getAttachment(db: Db, id: Id): Attachment | undefined {
+  return getAttachmentImpl(db, id)
 }
 
 /** Turns an attachment into a model content part (image → data URL, PDF → file part, text → text part). */
-export async function attachmentToContent(_ctx: RunContext, _att: Attachment): Promise<ContentPart> {
-  return todo('attachmentToContent')
+export async function attachmentToContent(ctx: RunContext, att: Attachment): Promise<ContentPart> {
+  return attachmentToContentWith(ctx.files, att)
 }
 
-/** New random id (URL-safe, sortable by time). */
-export function newId(): Id {
-  return `${Date.now().toString(36)}${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`
+// ───────────── additions (2026-10-16, brain-core) ─────────────
+
+/** Partial update of a conversation (title, pinned, archived, model, effort, instructions, projectId…). */
+export function updateConversation(db: Db, id: Id, patch: Partial<Conversation>): Conversation {
+  return conv.updateConversation(db, id, patch)
 }
+
+/** Sets a generated title unless the owner renamed the chat. Returns true when it changed (then emit a 'title' event). */
+export function setConversationTitle(db: Db, id: Id, title: string): boolean {
+  return conv.setAutoTitle(db, id, title)
+}
+
+/** Recent conversations, pinned first (same as GET /v1/conversations). */
+export function listConversations(db: Db, opts: { projectId?: Id; q?: string; limit?: number } = {}): Conversation[] {
+  return conv.listConversations(db, opts).items
+}
+
+/** Stores bytes as an attachment (generated images, fetched files) and returns it (url = /v1/attachments/:id). */
+export async function saveAttachment(ctx: Pick<RunContext, 'db' | 'files'>, bytes: Uint8Array, mime: string, name: string): Promise<Attachment> {
+  return saveAttachmentImpl(ctx.db, ctx.files, bytes, mime, name)
+}
+
+export { newId } from './ids'
