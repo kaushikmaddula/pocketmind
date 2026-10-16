@@ -27,6 +27,8 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 | brain-tools | `feat/brain-tools` | web search/fetch, code, library, images, artifacts, utility tools | **done, merged, deployed** (13 tools; no run_python — needs Workers Paid containers) |
 | brain-agents | `feat/brain-agents` | subagents, research, council, tasks, schedules, briefing, device actions, connectors | started |
 | mobile-app | `feat/mobile-app` | every screen, API client, cache, device actions | started |
+| brain-qa | `qa/brain` | live end-to-end suite for every Brain route, bug fixes in core/tools, latency | started 2026-10-17 |
+| web-brain | `feat/web-brain` | web app Brain mode (same chats/memory on Mac), move local data to Brain, v1.4.0 | started 2026-10-17 |
 | mobile-native | `feat/mobile-native` | widgets, share extension, Siri/App Intents, push, quick actions, on-device model | started |
 
 ## Open questions (owner)
