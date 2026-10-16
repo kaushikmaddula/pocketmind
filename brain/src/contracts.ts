@@ -97,7 +97,14 @@ export type ContentPart =
 export type ChatMessage =
   | { role: 'system'; content: string }
   | { role: 'user'; content: string | ContentPart[] }
-  | { role: 'assistant'; content: string | null; tool_calls?: ToolCall[]; reasoning?: string }
+  | {
+      role: 'assistant'
+      content: string | null
+      tool_calls?: ToolCall[]
+      reasoning?: string
+      /** OpenRouter reasoning blocks (incl. signatures); passed back on tool rounds so reasoning models keep context */
+      reasoning_details?: unknown[]
+    }
   | { role: 'tool'; tool_call_id: string; content: string }
 
 export interface ToolCall {
@@ -141,7 +148,8 @@ export type ModelChunk =
   | { type: 'citations'; citations: Citation[] }
   | { type: 'images'; dataUrls: string[] }
   | { type: 'usage'; usage: Usage; model: string }
-  | { type: 'finish'; reason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | 'error' }
+  /** reasoningDetails: merged OpenRouter reasoning blocks of this call (feed back via ChatMessage.reasoning_details) */
+  | { type: 'finish'; reason: 'stop' | 'length' | 'tool_calls' | 'content_filter' | 'error'; reasoningDetails?: unknown[] }
 
 export interface ModelResult {
   text: string
@@ -152,8 +160,14 @@ export interface ModelResult {
   usage: Usage
   model: string
   finishReason: string
+  reasoningDetails?: unknown[]
 }
 
+/**
+ * `RunContext.models` / `RouteContext.models` charge every call's usage to the budget automatically (attributed to
+ * `req.feature`) and throw BrainError('budget_exceeded') before a call when a cap is already reached.
+ * Passing that same `result.usage` object to `ctx.chargeUsage` again is ignored, so it is never double-counted.
+ */
 export interface ModelClient {
   stream(req: ModelRequest): AsyncIterable<ModelChunk>
   complete(req: ModelRequest): Promise<ModelResult>
@@ -199,6 +213,10 @@ export interface Tool {
   risk: Risk
   /** shown in the step title, e.g. (args) => `Reading ${args.url}` */
   title?(args: Record<string, unknown>): string
+  /** draft/act tools: markdown shown in the approval card ("Send this email to …"); default = the arguments */
+  preview?(args: Record<string, unknown>): string
+  /** draft/act tools: argument fields the owner may edit before approving; edits are merged back into args */
+  editable?(args: Record<string, unknown>): Record<string, string> | undefined
   /** hide the tool when it can't work (missing connector, incognito…) */
   available?(ctx: ToolContext): boolean
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>
@@ -239,7 +257,10 @@ export interface RunContext {
   requestApproval(req: ApprovalRequest): Promise<{ approved: boolean; edits?: Record<string, string>; approval: Approval }>
   /** asks the phone to do something; resolves when the app reports back (or times out → 'pending') */
   requestDeviceAction(kind: DeviceActionKind, title: string, params: DeviceAction['params']): Promise<DeviceActionResult | { status: 'pending' }>
-  /** records usage against the budget; throws BrainError('budget_exceeded') when over */
+  /**
+   * records non-model costs (or usage from a client other than ctx.models) against the budget;
+   * throws BrainError('budget_exceeded') when over. ctx.models calls are charged automatically.
+   */
   chargeUsage(feature: string, model: string, usage: Usage): void
   /** sends a push notification to the owner's devices */
   notify(title: string, body: string, data?: Record<string, string>): Promise<void>
@@ -423,6 +444,10 @@ export interface RouteContext {
   sse(runId: Id, after?: number): Response
   /** keep the DO alive until the promise settles */
   waitUntil(p: Promise<unknown>): void
+  /** aborts a run started with createRun()/chat (its ctx.signal fires); false if it isn't running */
+  stopRun(runId: Id): boolean
+  /** marks a createRun() run finished so its SSE streams close (emitting a 'done' event does this too) */
+  finishRun(runId: Id): void
   timers: Timers
   now(): Date
 }

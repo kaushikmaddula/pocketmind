@@ -9,7 +9,11 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Brain"] }],
   "ai": { "binding": "AI" },
   "browser": { "binding": "BROWSER" },
-  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pocketmind-brain-files" }]
+  "vars": { "PUBLIC_URL": "https://pocketmind-brain.kaushikmaddula.workers.dev" }
+  // R2 is not enabled on the account yet, so files live in SQLite (chunked). To move them to R2 later:
+  //   1) enable R2 in the dashboard, 2) npx wrangler r2 bucket create pocketmind-brain-files,
+  //   3) add: "r2_buckets": [{ "binding": "FILES", "bucket_name": "pocketmind-brain-files" }]
+  //   New files then go to R2; existing SQLite files keep working.
   // secrets (wrangler secret put): OPENROUTER_API_KEY, OWNER_TOKEN, SECRETS_KEY, optional GOOGLE_CLIENT_ID/SECRET, EXPO_ACCESS_TOKEN
   // local dev secrets go in .dev.vars (gitignored)
 }
