@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pocketmind-brain",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "BRAIN", "class_name": "Brain" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Brain"] }],
+  "ai": { "binding": "AI" },
+  "browser": { "binding": "BROWSER" },
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "pocketmind-brain-files" }]
+  // secrets (wrangler secret put): OPENROUTER_API_KEY, OWNER_TOKEN, SECRETS_KEY, optional GOOGLE_CLIENT_ID/SECRET, EXPO_ACCESS_TOKEN
+  // local dev secrets go in .dev.vars (gitignored)
+}

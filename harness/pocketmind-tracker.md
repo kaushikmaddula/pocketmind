@@ -1,25 +1,41 @@
 # PocketMind tracker
 
-Read this first. Plan: `docs/ROADMAP.md`. Original specs: `docs/spec.md`, `docs/v2-plan.md`.
+Read this first. Plan: `docs/ROADMAP.md`. Architecture + agent rules: `docs/ARCHITECTURE-v2.md`.
+Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 
 ## Status
-- Live: v1.3.0 at https://pocketmind-omega.vercel.app (Vercel project `pocketmind`; `main` = production — push to main only on approval).
-- Local checkout: `~/Desktop/01 Projects/pocketmind` (created 2026-10-16; previously only on GitHub).
-- Health 2026-10-16: typecheck ✅, build ✅, tests 714 (1 flaky failure on first cold run, then 3/3 green), Markdown chunk ~600 KB.
+- Live web app: v1.3.0 at https://pocketmind-omega.vercel.app (Vercel project `pocketmind`; `main` = production).
+- Local checkout: `~/Desktop/01 Projects/pocketmind`. Integration branch: `dev`.
+- v2 (native iOS + Brain server) build started 2026-10-16 with 7 parallel agents.
 
 ## Decisions
 - 2026-10-16: Stays a personal, single-owner tool (no accounts, no monetization).
-- 2026-10-16: Direction = native personal AI app with a real harness, subagents and approved actions (see ROADMAP).
+- 2026-10-16: Owner: "go ahead, all features, native iOS app, use multiple agents in parallel".
+- 2026-10-16: Native app = Expo (React Native) for iOS; Brain server = Cloudflare Worker + Durable Object (SQLite).
+- 2026-10-16: Brain holds the OpenRouter key + connector tokens (encrypted). Web app stays backend-free.
+- 2026-10-16: Bundle id `com.kaushikmaddula.pocketmind`, Apple team `873AX79CMH`, Expo owner `kaushik1004`.
+- 2026-10-16: Native UI ports the v1 design language until the owner sends reference images.
+- 2026-10-16: Live tests use the existing OpenRouter key in Keychain (`codex-openrouter-api-key`); a dedicated
+  PocketMind key would be cleaner — owner can rotate later.
+
+## Workstreams (branches)
+| Agent | Branch | Scope | Status |
+|---|---|---|---|
+| web-housekeeping | `chore/housekeeping` | README, flaky test, Markdown chunk split, version sync, stale branches | started |
+| brain-core | `feat/brain-core` | Worker, DO, run engine, model client, agent loop, conversations, attachments, usage, push, import, deploy | started |
+| brain-harness | `feat/brain-harness` | prompts, profile + interview, memory, router, verify, style card, evals | started |
+| brain-tools | `feat/brain-tools` | web search/fetch, code, library, images, artifacts, utility tools | started |
+| brain-agents | `feat/brain-agents` | subagents, research, council, tasks, schedules, briefing, device actions, connectors | started |
+| mobile-app | `feat/mobile-app` | every screen, API client, cache, device actions | started |
+| mobile-native | `feat/mobile-native` | widgets, share extension, Siri/App Intents, push, quick actions, on-device model | started |
 
 ## Open questions (owner)
-1. iPhone only first, or iPhone + Android? Paid Apple Developer account?
-2. OK to add a private Brain server (Cloudflare) holding the OpenRouter key and account logins?
-3. Which accounts to connect first (Gmail, Calendar, GitHub/Vercel, …)?
-4. Monthly AI budget cap.
-5. Reference images for the native UI.
-
-## Next
-- Phase 0 housekeeping, then Phase 1 Brain v1 in the current app.
+1. Google OAuth client (Gmail/Calendar/Drive) must be created in Google Cloud Console by the owner — guide to follow.
+2. Tokens for GitHub / Vercel / Notion / Telegram are pasted by the owner in the app's Connectors screen.
+3. Monthly AI budget cap (default set to $5/day, $60/month until told otherwise).
+4. Reference images for the native UI.
 
 ## Log
-- 2026-10-16: Audited repo + Vercel; wrote ROADMAP.md and this tracker on branch `docs/roadmap`.
+- 2026-10-16: Audited repo + Vercel; wrote ROADMAP.md.
+- 2026-10-16: Foundation on `dev`: shared/protocol.ts, brain/ scaffold + contracts + module stubs, mobile/ Expo scaffold,
+  ARCHITECTURE-v2.md. Root tests scoped to src/, .vercelignore for new folders.

@@ -52,6 +52,8 @@ export default defineConfig({
     }),
   ],
   test: {
+    // brain/, mobile/ and evals/ have their own test runners
+    include: ['src/**/*.test.{ts,tsx}'],
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     // PIN tests run real 200k-iteration PBKDF2; give them headroom when the suite runs in parallel.
