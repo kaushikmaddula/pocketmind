@@ -265,7 +265,7 @@ async function readSse(body: ReadableStream<Uint8Array>, onConversation: (id: st
 
 // ───────────────────────────── judge ─────────────────────────────
 
-const JUDGE_PROMPT = `You grade answers from a personal AI assistant to its owner. You get the owner's profile, the question (with any earlier turns), a rubric of what a great answer contains, which tools were available/used, and the answer.
+const JUDGE_PROMPT = `You grade answers from a personal AI assistant to its owner. You get today's date, the owner's profile and memories (the assistant knew these too), the question (with any earlier turns), a rubric of what a great answer contains, which tools were available/used, and the answer.
 
 Score each 1–5 (5 = excellent, 3 = acceptable, 1 = bad):
 - specificity: concrete numbers, names, products, prices, commands, steps vs generic advice
@@ -285,11 +285,14 @@ const JUDGE_SCHEMA = {
   properties: Object.fromEntries([...[...DIMS, 'overall'].map((d) => [d, { type: 'integer' }]), ['notes', { type: 'string' }]]),
 }
 
-async function judge(client: LiveClient, judgeModel: string, q: Question, a: Answer, profile: string): Promise<Score | undefined> {
+async function judge(client: LiveClient, judgeModel: string, q: Question, a: Answer, fx: Awaited<ReturnType<typeof loadFixtures>>, today: string): Promise<Score | undefined> {
   if (!a.text) return undefined
   const history = (q.history ?? []).map((h) => `${h.role === 'user' ? 'Owner' : 'Assistant'}: ${h.text}`).join('\n')
   const user = [
-    `<owner_profile>\n${profile}\n</owner_profile>`,
+    `Today: ${today} (Asia/Kolkata)`,
+    // the assistant had these too, so using them is not "inventing"
+    `<owner_profile>\n${fx.profile}\n</owner_profile>`,
+    `<owner_memories>\n${fx.memories.map((m) => `- ${m.text}`).join('\n')}\n</owner_memories>`,
     history ? `<earlier_turns>\n${history}\n</earlier_turns>` : '',
     `<question>\n${q.question}\n</question>`,
     `<rubric>\n${q.rubric.map((r) => `- ${r}`).join('\n')}\n</rubric>`,
@@ -408,7 +411,7 @@ async function main() {
   const scores = new Map<string, Score>()
   await pool(answers, concurrency, async (ans) => {
     const q = questions.find((x) => x.id === ans.id)!
-    const s = await judge(client, judgeModel, q, ans, fx.profile)
+    const s = await judge(client, judgeModel, q, ans, fx, now.toLocaleDateString('en-CA', { timeZone: TIMEZONE }))
     if (s) scores.set(`${ans.mode}:${ans.id}`, s)
   })
   const md = report({ modes, model, judgeModel, questions, answers, scores, spent: client.spent(), started })

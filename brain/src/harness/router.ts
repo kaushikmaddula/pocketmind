@@ -96,7 +96,8 @@ const MEMORY = /\b(remember|forget|don't forget|what do you know about me|my mem
 const WEATHER = /\b(weather|rain|raining|temperature|forecast|humid|aqi|air quality)\b/i
 const CURRENCY = /\b(usd|inr|eur|gbp|aed|dollars?|rupees?|euros?|convert)\b.{0,20}\b(to|in|into)\b|[$€£]\s?\d/i
 const TIME = /\b(what time|time in|time zone|timezone|what(?:'s| is) the date|how many days (?:until|till|between))\b/i
-const STAKES = /\b(invest|investment|loan|emi|mortgage|insurance|tax|legal|lawyer|contract|visa|medical|medicine|dose|dosage|symptom|doctor|surgery|salary|negotiat|buy|purchase|sell|lakh|crore|delete|production|prod database|migrate)\b/i
+const STAKES =
+  /\b(invest|investment|sip|mutual funds?|stocks?|shares|fd|ppf|nps|loan|emi|mortgage|insurance|tax|itr|legal|lawyer|contract|visa|medical|medicine|tablets?|dose|dosage|symptom|doctor|surgery|salary|negotiat|buy|purchase|sell|lakh|crore|delete|production|prod database|migrate)\b/i
 
 const ACCOUNT_PATTERNS: [Account, RegExp][] = [
   ['github', /\b(github|my repos?|pull requests?|\bPRs?\b|issues? in|commits?|branch(?:es)?)\b/i],
@@ -167,6 +168,7 @@ Fields:
 Examples:
 "what's 18% gst on 42,500" → {"taskType":"math","complexity":"low","freshFacts":false,"tools":["code"],"accounts":[],"highStakes":false,"deepResearch":false,"reason":"Quick GST calculation"}
 "best phone under 30k right now" → {"taskType":"research","complexity":"medium","freshFacts":true,"tools":["web"],"accounts":[],"highStakes":true,"deepResearch":false,"reason":"Current phone prices and models"}
+"how much should I put in a SIP each month" → {"taskType":"analysis","complexity":"medium","freshFacts":false,"tools":["code"],"accounts":[],"highStakes":true,"deepResearch":false,"reason":"Personal money decision; size it with numbers"}
 "why did my last vercel deploy fail" → {"taskType":"coding","complexity":"medium","freshFacts":false,"tools":["accounts"],"accounts":["vercel"],"highStakes":false,"deepResearch":false,"reason":"Check their Vercel deploy logs"}`
 
 const SCHEMA = {
@@ -243,6 +245,8 @@ export function mergeClassification(model: Classification, heur: Classification,
     taskType: heur.taskType === 'vision' && model.taskType !== 'image' ? 'vision' : model.taskType,
     tools: [...new Set([...model.tools, ...hard.tools])],
     accounts: [...new Set([...model.accounts, ...hard.accounts])],
+    // money/health/legal words are a reliable signal; the small classifier sometimes calls "how much SIP?" quick
+    highStakes: model.highStakes || heur.highStakes,
     deepResearch: model.deepResearch || heur.deepResearch,
   }
 }
@@ -299,7 +303,7 @@ const MAX_TOOLS = 24
 
 export function effortFor(c: Classification): Exclude<Effort, 'auto'> {
   if (c.deepResearch || c.complexity === 'high') return 'deep'
-  if (c.complexity === 'medium' || c.freshFacts || c.tools.length) return 'balanced'
+  if (c.complexity === 'medium' || c.freshFacts || c.highStakes || c.tools.length) return 'balanced'
   return 'quick'
 }
 
@@ -350,8 +354,9 @@ export function mapRoute(input: Pick<TurnInput, 'options' | 'attachments' | 'use
   const effort = chosenEffort !== 'auto' ? chosenEffort : effortFor(c)
 
   let taskType = c.taskType
-  // simple chat at quick effort goes to the cheap model
-  if (effort === 'quick' && taskType === 'chat') taskType = 'quick'
+  // simple chat at quick effort goes to the cheap model; a money/health decision never does
+  if (effort === 'quick' && taskType === 'chat' && !c.highStakes) taskType = 'quick'
+  if (taskType === 'quick' && c.highStakes) taskType = 'chat'
   const explicitModel = options.model && options.model !== 'auto' ? options.model : undefined
   // (plan.ts swaps to routing.vision when the picked model can't read an attached image)
   const model = explicitModel ?? routing[taskType] ?? routing.chat
