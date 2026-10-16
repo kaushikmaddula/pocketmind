@@ -47,7 +47,9 @@ export function PromptMenu({ query, onPick, onClose }: PromptMenuProps) {
   })
 
   const listening = finePointer && (results.length > 0 || noPrompts)
-  useEffect(() => {
+  // Layout effect, not a passive one: the listener must be live the moment the menu is on screen, or an Enter
+  // pressed in that first frame would send the draft instead of picking the highlighted prompt.
+  useLayoutEffect(() => {
     if (!listening) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return

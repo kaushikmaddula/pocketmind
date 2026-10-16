@@ -21,8 +21,8 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 ## Workstreams (branches)
 | Agent | Branch | Scope | Status |
 |---|---|---|---|
-| web-housekeeping | `chore/housekeeping` | README, flaky test, Markdown chunk split, version sync, stale branches | started |
-| brain-core | `feat/brain-core` | Worker, DO, run engine, model client, agent loop, conversations, attachments, usage, push, import, deploy | started |
+| web-housekeeping | `chore/housekeeping` | README, flaky test, Markdown chunk split, version sync, stale branches | **done, merged** (v1.3.1) |
+| brain-core | `feat/brain-core` | Worker, DO, run engine, model client, agent loop, conversations, attachments, usage, push, import, deploy | **done, merged**, live at https://pocketmind-brain.mks-easy2buy.workers.dev |
 | brain-harness | `feat/brain-harness` | prompts, profile + interview, memory, router, verify, style card, evals | started |
 | brain-tools | `feat/brain-tools` | web search/fetch, code, library, images, artifacts, utility tools | started |
 | brain-agents | `feat/brain-agents` | subagents, research, council, tasks, schedules, briefing, device actions, connectors | started |
@@ -36,6 +36,9 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 4. Reference images for the native UI.
 
 ## Log
+- 2026-10-16: web v1.3.1 merged (flaky PromptMenu/LockGate race fixed, Markdown chunk 595→223 KB, README, 8 merged branches deleted).
+- 2026-10-16: Vercel git deploys were BLOCKED (COMMIT_AUTHOR_REQUIRED): local commits had no git email. Repo now uses the GitHub noreply email; web deploys go through `vercel deploy --prod` from the main checkout.
+- 2026-10-16: brain-core merged: 61 tests; live chat, disconnect/resume, search, attachments, usage proven on the deployed Worker. R2 not enabled → files in SQLite. Default models picked from the live catalog (see brain/README.md).
 - 2026-10-16: Audited repo + Vercel; wrote ROADMAP.md.
 - 2026-10-16: Foundation on `dev`: shared/protocol.ts, brain/ scaffold + contracts + module stubs, mobile/ Expo scaffold,
   ARCHITECTURE-v2.md. Root tests scoped to src/, .vercelignore for new folders.
