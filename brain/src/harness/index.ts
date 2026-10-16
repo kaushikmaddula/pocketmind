@@ -1,33 +1,64 @@
 /**
- * STUB (brain-harness agent replaces this). Minimal working behaviour so core can run end to end:
- * route to settings.routing.chat, plain system prompt, no tools, no verification.
+ * The harness module: what context the model gets (profile, memories, style card, prompt v2), which model answers
+ * (router), and how answers are checked and improve over time (verifier, memory learning, curator, style learning).
  */
 import type { HarnessModule } from '../contracts'
+import { summarize } from './compaction'
+import { warn } from './helper'
+import { importV1Memories } from './import'
+import { runCurator } from './memory/curate'
+import { learnAndNotify } from './memory/extract'
+import { MEMORY_MIGRATIONS } from './memory/store'
+import { planTurn } from './plan'
+import { CURATE_EVERY, ensureTimers, harnessRoutes, STYLE_EVERY } from './routes'
+import { HARNESS_DEFAULT_SETTINGS } from './settings'
+import { FEEDBACK_MIGRATIONS, learnStyle, refreshStyle } from './style'
+import { titleIfNeeded } from './title'
+import { harnessTools } from './tools'
+import { verifyDraft } from './verify'
 
 export const harness: HarnessModule = {
   name: 'harness',
-  migrations: [],
-  routes: [],
+  migrations: [...MEMORY_MIGRATIONS, ...FEEDBACK_MIGRATIONS],
+  routes: harnessRoutes,
+  tools: () => harnessTools(),
+  defaultSettings: HARNESS_DEFAULT_SETTINGS,
+
+  async onTimer(key, ctx) {
+    // re-arm first so a failing run doesn't stop the schedule
+    const now = ctx.now().getTime()
+    if (key === 'curate') {
+      ctx.timers.set('harness:curate', now + CURATE_EVERY)
+      await runCurator(ctx)
+    } else if (key === 'style-refresh') {
+      ctx.timers.set('harness:style-refresh', now + STYLE_EVERY)
+      await refreshStyle(ctx)
+    }
+  },
+
+  async onImport(backup, ctx) {
+    ensureTimers(ctx)
+    return importV1Memories(backup, ctx)
+  },
+
+  async onFeedback(message, feedback, ctx) {
+    ensureTimers(ctx)
+    await learnStyle(ctx, message, feedback)
+  },
+
   hooks: {
-    async planTurn(_input, ctx) {
-      const s = ctx.settings()
-      return {
-        model: s.routing.chat,
-        fallbacks: [],
-        effort: 'balanced',
-        system: [{ role: 'system', content: `You are PocketMind, a personal AI. Today is ${ctx.now().toDateString()}.` }],
-        tools: [],
-        verify: false,
-        reason: 'stub harness',
-        taskType: 'chat',
+    planTurn,
+    verify: verifyDraft,
+    async afterTurn(result, ctx) {
+      try {
+        await Promise.all([
+          learnAndNotify(result, ctx),
+          titleIfNeeded(ctx, result.conversationId, result.userMessage.text, result.assistantMessage.text),
+        ])
+      } catch (err) {
+        warn('afterTurn', err)
       }
     },
-    async verify() {
-      return { ok: true, issues: [] }
-    },
-    async afterTurn() {},
-    async summarize(messages) {
-      return messages.map((m) => `${m.role}: ${m.text.slice(0, 200)}`).join('\n')
-    },
+    summarize: (messages, ctx) => summarize(messages, ctx),
   },
 }
