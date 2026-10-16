@@ -8,6 +8,7 @@
   "durable_objects": { "bindings": [{ "name": "BRAIN", "class_name": "Brain" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Brain"] }],
   "ai": { "binding": "AI" },
+  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }],
   "browser": { "binding": "BROWSER" },
   "vars": { "PUBLIC_URL": "https://pocketmind-brain.mks-easy2buy.workers.dev" }
   // R2 is not enabled on the account yet, so files live in SQLite (chunked). To move them to R2 later:
