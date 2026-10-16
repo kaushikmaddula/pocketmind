@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/lib/db'
 import { jsonResponse, mockFetch } from '@/lib/providers/__tests__/helpers'
 import { updateSettings } from '@/lib/settings'
-import { cancelIdleRefresh } from '../autoRefresh'
+import { cancelIdleRefresh, LAUNCH_DELAY_MS } from '../autoRefresh'
 import { useModel, useModels } from '../index'
 import { fingerprintKeys } from '../fingerprint'
 import { resetPublicCatalogCache } from '../publicCatalog'
@@ -81,10 +81,12 @@ describe('useModels', () => {
     await db.meta.put({ id: 'catalog', fetchedAt: Date.now() - STALE_MS - 1, keysFingerprint: fingerprintKeys(keys) })
     const idle: (() => void)[] = []
     vi.stubGlobal('requestIdleCallback', (cb: () => void) => idle.push(cb))
+    // past the launch delay already, so the test doesn't depend on how long this worker has been running
+    vi.spyOn(performance, 'now').mockReturnValue(LAUNCH_DELAY_MS)
     const calls = mockFetch(openaiOnly)
     const { result } = renderHook(() => useModels())
     await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4.1']))
-    await waitFor(() => expect(idle).toHaveLength(1), { timeout: 3000 })
+    await waitFor(() => expect(idle).toHaveLength(1))
     expect(calls).toHaveLength(0)
     idle[0]!()
     await waitFor(() => expect(result.current.models.map((m) => m.key)).toEqual(['openai:gpt-4o-mini', 'openai:o3']))

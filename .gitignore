@@ -10,3 +10,6 @@ coverage
 .env*
 
 *.tsbuildinfo
+
+# agent worktrees
+/.claude/worktrees/
