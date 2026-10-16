@@ -185,7 +185,8 @@ const SCHEMA = {
   },
 }
 
-const ROUTER_TIMEOUT_MS = 6000
+/** live: gpt-6-luna answers in 1.4–3.4 s; past this the keyword route is better than waiting */
+const ROUTER_TIMEOUT_MS = 4500
 
 export function routerInput(input: Pick<TurnInput, 'history' | 'userText' | 'attachments'>): string {
   const recent = input.history
@@ -312,7 +313,8 @@ function toolNames(c: Classification, effort: Exclude<Effort, 'auto'>, env: Rout
     add(TOOL_GROUPS[g])
   }
   if (web === 'on') add(TOOL_GROUPS.web)
-  if (c.freshFacts && web !== 'off') add(['web_search'])
+  // questions about their own accounts get their data from connector tools, not the web
+  if (c.freshFacts && web !== 'off' && (!c.accounts.length || c.taskType === 'research')) add(['web_search'])
   if (URL.test(input.userText) && web !== 'off') add(['web_fetch'])
   // quick = single shot: only what the owner forced or what's needed for a fresh fact
   if (effort !== 'quick') {
@@ -364,7 +366,8 @@ export function mapRoute(input: Pick<TurnInput, 'options' | 'attachments' | 'use
   const reasoning = reasoningFor(effort, c)
 
   const numeric = MATH.test(input.userText)
-  const autoVerify = effort !== 'quick' && (c.highStakes || VERIFY_TYPES.includes(taskType) || (c.freshFacts && numeric))
+  // a one-line GST sum doesn't need a second model; a loan decision or a debugging answer does
+  const autoVerify = effort !== 'quick' && (c.highStakes || (VERIFY_TYPES.includes(taskType) && c.complexity !== 'low') || (c.freshFacts && numeric))
   const notes: string[] = []
   if (c.highStakes) notes.push('High stakes: double-check numbers and name the one risk that matters most.')
 

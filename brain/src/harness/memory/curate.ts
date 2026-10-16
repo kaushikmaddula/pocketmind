@@ -1,32 +1,40 @@
 /**
  * Daily memory curator (timer 'harness:curate'). Backfills missing embeddings, then shows the helper model groups of
- * closely related memories plus all dated events, and applies its merges and deletions. Pinned memories are never
- * deleted; a merge that involves one keeps the pinned row.
+ * closely related memories plus the rest (all of them while memory is small, only dated events once it is large), and
+ * applies its merges and deletions. Pinned memories are never deleted; a merge that involves one keeps the pinned row.
  */
 import type { Id } from '../../../../shared/protocol'
 import { helperJson, warn, type HarnessCtx } from '../helper'
+import { KV_NAMESPACE } from '../state'
 import { asArray, asString, isRecord, looksSecret, normalizeText } from '../text'
 import { embedSafe } from './embed'
 import { deleteMemory, isMemoryKind, listMemories, missingEmbeddings, setEmbedding, similarity, updateMemory, type StoredMemory } from './store'
 
-/** memories at least this similar are shown together (topic neighbours, likely duplicates or contradictions) */
-export const CLUSTER_SIM = 0.78
+/**
+ * Memories at least this similar are shown together. Live bge-m3: paraphrases 0.72+, contradictions 0.65–0.77,
+ * same-topic-different-facts ~0.66, unrelated ~0.36. 0.68 catches the duplicates and most contradictions without
+ * chaining whole topics into one group; the helper decides what actually changes.
+ */
+export const CLUSTER_SIM = 0.68
 const MAX_CLUSTER = 8
 const MAX_CLUSTERS = 12
 const MAX_EVENTS = 30
 
-export const CURATE_SYSTEM_PROMPT = `You tidy the long-term memory of a personal AI assistant that serves one person (the owner). You get groups of closely related memories (each with id, kind and the date it was last updated) and a list of dated event memories.
+export const CURATE_SYSTEM_PROMPT = `You tidy the long-term memory of a personal AI assistant that serves one person (the owner). You get groups of closely related memories, then the other memories (each with id, kind and the date it was last updated).
 
-For each group decide:
+Look for, across ALL listed memories:
 - duplicates (same information, different wording) → merge into one memory that keeps every specific detail (names, numbers, dates)
-- contradictions (e.g. two different cities, an old and a new status) → keep the newer one (later date), unless the older is clearly more specific and still true; delete the other
+- contradictions (two different cities, an old and a new job or status, a changed preference) → keep the newer one (later date) unless the older is clearly more specific and still true; delete the other, or merge them into one up-to-date memory ("Moved from Hyderabad to Bangalore in Sep 2026")
+- events more than 30 days in the past that are no longer useful → delete; if a past event implies a lasting fact (birthday, anniversary, new city, new job), merge it into that fact instead
 - different facts that merely share a topic → leave them alone
 
-For events: delete ones that are more than 30 days in the past and no longer useful. If a past event implies a lasting fact (a birthday, an anniversary, a move to a new city, a new job), merge it into that fact instead.
-
-Be conservative: when unsure, leave memories unchanged. Never invent information.
+Be conservative: when unsure, leave memories unchanged. Never invent information. Merged text is one short line with no trailing period.
 
 Return JSON: {"merges":[{"ids":["m1","m3"],"text":"…","kind":"fact"}],"deletes":["m2"]}. Empty arrays when nothing needs to change.`
+
+/** Up to this many memories, the curator sees all of them (contradictions often aren't embedding neighbours). */
+export const FULL_REVIEW_MAX = 150
+const FINGERPRINT_KEY = 'curate.fingerprint'
 
 const SCHEMA = {
   type: 'object',
@@ -74,7 +82,7 @@ export function clusterMemories(memories: readonly StoredMemory[], threshold = C
 
 const day = (t: number) => new Date(t).toISOString().slice(0, 10)
 
-export function buildCurateInput(clusters: StoredMemory[][], events: StoredMemory[], today: string): { input: string; ids: Map<string, StoredMemory> } {
+export function buildCurateInput(clusters: StoredMemory[][], others: StoredMemory[], today: string): { input: string; ids: Map<string, StoredMemory> } {
   const ids = new Map<string, StoredMemory>()
   const label = (m: StoredMemory) => {
     let short = [...ids.entries()].find(([, v]) => v.id === m.id)?.[0]
@@ -88,7 +96,7 @@ export function buildCurateInput(clusters: StoredMemory[][], events: StoredMemor
   clusters.forEach((g, i) => {
     parts.push(`Group ${i + 1}:`, ...g.map(label), '')
   })
-  if (events.length) parts.push('Events:', ...events.map(label))
+  if (others.length) parts.push('Other memories:', ...others.map(label))
   return { input: parts.join('\n'), ids }
 }
 
@@ -109,23 +117,31 @@ export async function curateMemories(ctx: HarnessCtx): Promise<CurateReport> {
   const all = listMemories(ctx.db, { withEmbeddings: true })
   const clusters = clusterMemories(all)
   const inClusters = new Set(clusters.flat().map((m) => m.id))
-  const events = all.filter((m) => m.kind === 'event' && !inClusters.has(m.id)).slice(0, MAX_EVENTS)
-  if (!clusters.length && !events.length) return report
+  const rest = all.filter((m) => !inClusters.has(m.id))
+  // small memory: show everything; large memory: groups plus dated events only
+  const others = all.length <= FULL_REVIEW_MAX ? rest : rest.filter((m) => m.kind === 'event').slice(0, MAX_EVENTS)
+  if (all.length < 2 || (!clusters.length && !others.length)) return report
+  // nothing changed since the last pass (same rows, no edits) and no event can have gone stale: skip the call
+  const fingerprint = `${all.length}:${Math.max(...all.map((m) => m.updatedAt))}:${day(now).slice(0, 7)}`
+  const state = ctx.kv(KV_NAMESPACE)
+  if (state.get<string>(FINGERPRINT_KEY) === fingerprint) return report
 
-  const { input, ids } = buildCurateInput(clusters, events, day(now))
+  const { input, ids } = buildCurateInput(clusters, others, day(now))
   const raw = await helperJson<Record<string, unknown>>(ctx, {
     feature: 'memory',
     system: CURATE_SYSTEM_PROMPT,
     user: input,
     schemaName: 'memory_curation',
     schema: SCHEMA,
-    maxTokens: 900,
+    maxTokens: 1500,
   })
   const applied = applyCuration(ctx, raw, ids, now)
   report.merged = applied.merged
   report.deleted = applied.deleted
   // merged rows lost their embedding with the new text
   if (applied.merged) report.embedded += await backfillEmbeddings(ctx)
+  const after = listMemories(ctx.db)
+  if (after.length) state.put(FINGERPRINT_KEY, `${after.length}:${Math.max(...after.map((m) => m.updatedAt))}:${day(now).slice(0, 7)}`)
   return report
 }
 

@@ -6,8 +6,10 @@ import { embedOne } from './embed'
 import { findByKey, insertMemory, listMemories, similarity, updateMemory, type MemorySource, type StoredMemory } from './store'
 
 /**
- * Two memories this similar say the same thing (live bge-m3 check: paraphrases of one fact score ≥ 0.88,
- * different facts about the same topic ≤ 0.85 — see test/harness/live/memory.live.ts).
+ * Auto-merge only near-verbatim restatements. Live bge-m3 (evals/reports/live-harness-*.md): paraphrases score
+ * 0.72–0.95, but contradictions like "Lives in Hyderabad" / "Lives in Bangalore" reach 0.77, so similarity alone
+ * can't tell a duplicate from a change. Above 0.9 it's safe; everything between is left to the extractor (which sees
+ * similar memories and updates them) and the LLM curator.
  */
 export const NEAR_DUPLICATE_SIM = 0.9
 

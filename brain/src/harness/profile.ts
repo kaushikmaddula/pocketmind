@@ -118,7 +118,7 @@ export async function firstQuestion(ctx: HarnessCtx): Promise<string> {
       system:
         'You help a personal AI interview its owner to complete their profile. Given the profile, write the single most useful next question about something important that is missing or vague (work, projects, goals, routines, money, tools, preferences, how they like answers). One or two short lines, friendly, specific, no preamble.',
       user: clip(markdown, 6000),
-      maxTokens: 120,
+      maxTokens: 400,
       temperature: 0.4,
     })
     const clean = q.trim().replace(/^["']|["']$/g, '')

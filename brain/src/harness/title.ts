@@ -53,7 +53,8 @@ export async function makeTitle(ctx: HarnessCtx, userText: string, reply: string
       feature: 'title',
       system: TITLE_SYSTEM_PROMPT,
       user: `<owner_message>\n${clip(userText, 1000)}\n</owner_message>\n<assistant_reply>\n${clip(reply, 600)}\n</assistant_reply>`,
-      maxTokens: 40,
+      // reasoning models spend part of the cap thinking even at minimal effort (live: 40 tokens gave empty titles)
+      maxTokens: 300,
       temperature: 0.2,
     })
     return cleanTitle(raw) ?? fallbackTitle(userText)
