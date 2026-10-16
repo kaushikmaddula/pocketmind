@@ -117,10 +117,14 @@ export function parseUsage(raw: unknown): { usage: Usage; hasCost: boolean } | u
   if (!isObj(raw)) return undefined
   const details = isObj(raw.completion_tokens_details) ? raw.completion_tokens_details : {}
   const prompt = isObj(raw.prompt_tokens_details) ? raw.prompt_tokens_details : {}
+  // BYOK calls (the owner's own provider key on OpenRouter) report cost = OpenRouter's fee only; the provider's
+  // charge is in cost_details.upstream_inference_cost. The owner pays both.
+  const costDetails = isObj(raw.cost_details) ? raw.cost_details : {}
+  const upstream = raw.is_byok === true ? (num(costDetails.upstream_inference_cost) ?? 0) : 0
   const usage: Usage = {
     inputTokens: num(raw.prompt_tokens) ?? 0,
     outputTokens: num(raw.completion_tokens) ?? 0,
-    costUsd: num(raw.cost) ?? 0,
+    costUsd: (num(raw.cost) ?? 0) + upstream,
   }
   const reasoning = num(details.reasoning_tokens)
   if (reasoning) usage.reasoningTokens = reasoning

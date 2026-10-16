@@ -5,7 +5,15 @@
  * - `unit`: everything else under test/ runs in plain Node (fast, no bindings).
  */
 import { cloudflareTest } from '@cloudflare/vitest-plugin'
+import { existsSync, readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
+
+/** LIVE=1 reads OPENROUTER_API_KEY from .dev.vars (gitignored) for the opt-in live tests. */
+function liveKey(): string {
+  if (process.env.LIVE_OPENROUTER_KEY) return process.env.LIVE_OPENROUTER_KEY
+  if (process.env.LIVE !== '1' || !existsSync('.dev.vars')) return ''
+  return /^OPENROUTER_API_KEY=(.+)$/m.exec(readFileSync('.dev.vars', 'utf8'))?.[1]?.trim() ?? ''
+}
 
 const workersInclude = ['test/core/**/*.test.ts', 'test/**/*.workers.test.ts']
 
@@ -18,7 +26,13 @@ export default defineConfig({
             wrangler: { configPath: './wrangler.jsonc' },
             remoteBindings: false,
             miniflare: {
-              bindings: { OWNER_TOKEN: 'test-owner-token', OPENROUTER_API_KEY: 'test-openrouter-key', PUBLIC_URL: 'https://brain.test' },
+              bindings: {
+                OWNER_TOKEN: 'test-owner-token',
+                OPENROUTER_API_KEY: 'test-openrouter-key',
+                PUBLIC_URL: 'https://brain.test',
+                // opt-in live tests (test/core/live.test.ts); empty = skipped
+                LIVE_OPENROUTER_KEY: liveKey(),
+              },
             },
           }),
         ],

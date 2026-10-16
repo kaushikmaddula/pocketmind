@@ -49,6 +49,17 @@ describe('OpenRouterClient', () => {
     expect(finish.reasoningDetails).toEqual([{ type: 'reasoning.text', text: 'Thinking…', index: 0, signature: 'sig' }])
   })
 
+  it('counts BYOK upstream cost', async () => {
+    fake = fakeOpenRouter({
+      chunks: [
+        { choices: [{ delta: { content: 'hi' }, finish_reason: 'stop' }] },
+        { choices: [], usage: { prompt_tokens: 2, completion_tokens: 9, cost: 0.000003, is_byok: true, cost_details: { upstream_inference_cost: 0.0000705 } } },
+      ],
+    })
+    const r = await client().complete({ model: 'test/model', messages: [], feature: 't' })
+    expect(r.usage.costUsd).toBeCloseTo(0.0000735, 10)
+  })
+
   it('builds the request: fallbacks, reasoning, json schema, plugins, tools', async () => {
     fake = fakeOpenRouter({ chunks: textReply('{"a":1}') })
     await client().complete({

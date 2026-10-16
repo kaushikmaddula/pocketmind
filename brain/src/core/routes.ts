@@ -171,6 +171,7 @@ export function coreRoutes(core: BrainCore): Route[] {
       },
     },
     { method: 'GET', path: '/v1/models', handler: async () => json({ models: await core.baseModels.catalog() }) },
+    { method: 'GET', path: '/v1/diagnostics', handler: async () => json(await diagnostics(core)) },
 
     // ── settings + usage
     { method: 'GET', path: '/v1/settings', handler: () => json(core.settings()) },
@@ -229,6 +230,35 @@ export function coreRoutes(core: BrainCore): Route[] {
       handler: async (req) => json(await importWebBackup(core.routeContext(), core.modules, await readJson(req))),
     },
   ]
+}
+
+/** Owner-only health check of every external dependency (no secrets in the output). */
+async function diagnostics(core: BrainCore): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { version: VERSION, files: core.files.backend }
+  const timed = async (name: string, fn: () => Promise<unknown>) => {
+    const t = Date.now()
+    try {
+      out[name] = { ok: true, ms: Date.now() - t, ...((await fn()) as object) }
+    } catch (err) {
+      out[name] = { ok: false, ms: Date.now() - t, error: err instanceof Error ? err.message.slice(0, 200) : String(err) }
+    }
+    ;(out[name] as { ms: number }).ms = Date.now() - t
+  }
+  await Promise.all([
+    timed('openrouter', async () => {
+      const res = await fetch('https://openrouter.ai/api/v1/key', { headers: { Authorization: `Bearer ${core.env.OPENROUTER_API_KEY}` } })
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      const data = ((await res.json()) as { data?: { usage?: number; limit?: number | null; limit_remaining?: number | null } }).data ?? {}
+      return { usageUsd: data.usage, limit: data.limit ?? null, remaining: data.limit_remaining ?? null }
+    }),
+    timed('catalog', async () => ({ models: (await core.baseModels.catalog()).length })),
+    timed('embeddings', async () => {
+      const [v] = await core.baseModels.embed(['PocketMind diagnostics'])
+      return { dims: v?.length ?? 0 }
+    }),
+  ])
+  out.devices = core.db.one<{ n: number }>('SELECT COUNT(*) AS n FROM devices')?.n ?? 0
+  return out
 }
 
 function notFoundThrow(what: string): never {
