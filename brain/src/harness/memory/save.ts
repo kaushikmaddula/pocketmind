@@ -29,6 +29,14 @@ export interface SaveResult {
   outcome: 'created' | 'existing' | 'replaced'
 }
 
+/** The numbers in a text, normalised ("₹2,00,000" → "200000"), as a comparable key. */
+export function numbersOf(text: string): string {
+  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? [])
+    .map((n) => n.replace(/,/g, ''))
+    .sort()
+    .join('|')
+}
+
 /** Cleans memory text; throws bad_request for empty or secret-looking text. */
 export function cleanMemoryText(text: string): string {
   const clean = normalizeText(text)
@@ -72,7 +80,9 @@ export async function saveMemory(
   const embedding = opts.embedding ?? (await embedOne(models, text))
   const near = findNearDuplicate(opts.all ?? listMemories(db, { withEmbeddings: true }), embedding)
   if (near) {
-    if (opts.preferNew && text.length > near.memory.text.length && textKey(text) !== textKey(near.memory.text)) {
+    // same sentence, different number ("budget ₹1.5 lakh" → "₹2 lakh"): that's a change, and the new value wins
+    const changed = numbersOf(text) !== numbersOf(near.memory.text)
+    if (changed || (opts.preferNew && text.length > near.memory.text.length && textKey(text) !== textKey(near.memory.text))) {
       const memory = updateMemory(db, near.memory.id, { text, kind: input.kind, embedding: embedding ?? null }, now)
       return { memory: memory ?? near.memory, outcome: 'replaced' }
     }

@@ -11,9 +11,10 @@ import { harness } from '../../src/harness'
 import { v1Memories } from '../../src/harness/import'
 import { listMemories } from '../../src/harness/memory/store'
 import { getInterview, getProfile, putProfile } from '../../src/harness/state'
-import { buildCriticInput, evidenceFrom, parseCritic, pickCritic, verifyDraft } from '../../src/harness/verify'
+import { buildSystemMessages } from '../../src/harness/prompt'
+import { buildCriticInput, evidenceFrom, ownerContext, parseCritic, pickCritic, verifyDraft } from '../../src/harness/verify'
 import { store } from './core-fake'
-import { fakeRouteContext, fakeRunContext, msg, type TestRouteContext } from './fakes'
+import { fakeRouteContext, fakeRunContext, msg, NOW, type TestRouteContext } from './fakes'
 
 function route(method: Route['method'], path: string): Route {
   const r = harness.routes.find((x) => x.method === method && x.path === path)
@@ -208,6 +209,25 @@ describe('verification', () => {
     expect(parseCritic({ verdict: 'revise', issues: [{ type: 'format', severity: 'minor', detail: 'a bit long', fix: 'trim' }] }).verdict).toBe('pass')
     expect(parseCritic({ verdict: 'revise', issues: [{ type: 'math', severity: 'major', detail: 'EMI wrong', fix: '₹20,758' }] }).verdict).toBe('revise')
     expect(parseCritic('junk')).toEqual({ verdict: 'pass', issues: [] })
+  })
+
+  it('gives the critic the owner context the writer had (profile, memories, settings) but not the persona', async () => {
+    const system = buildSystemMessages({
+      now: NOW,
+      settings: { timezone: 'Asia/Kolkata', locale: 'en-IN', currency: 'INR' },
+      profile: { markdown: '## Work\n- Solo builder', updatedAt: 1, interviewDone: true },
+      memories: [{ id: 'm', text: 'Laptop budget is ₹1.5 lakh', kind: 'goal', createdAt: 0, updatedAt: 0 }],
+    })
+    const owner = ownerContext(system)
+    expect(owner).toContain('Solo builder')
+    expect(owner).toContain('Laptop budget is ₹1.5 lakh')
+    expect(owner).toContain('currency INR')
+    expect(owner).not.toContain('chief of staff')
+    const ctx = fakeRunContext()
+    ctx.models.jsonReplies.critic = { verdict: 'pass', issues: [] }
+    await verifyDraft(input, { ...plan, system }, draft('x'.repeat(200)), ctx)
+    expect(String(ctx.models.calls[0]?.req.messages[1]?.content)).toContain('<owner_context>')
+    expect(String(ctx.models.calls[0]?.req.messages[1]?.content)).toContain('Laptop budget is ₹1.5 lakh')
   })
 
   it('skips short drafts without calling the critic', async () => {

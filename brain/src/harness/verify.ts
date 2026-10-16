@@ -17,7 +17,9 @@ export function pickCritic(writer: string, preferred: string | undefined): strin
   return CRITIC_ALTERNATES.find((m) => modelFamily(m) !== family) ?? preferred ?? CRITIC_ALTERNATES[0]!
 }
 
-export const CRITIC_SYSTEM_PROMPT = `You are a strict reviewer of answers written by a personal AI assistant for its owner. You get the owner's question (with recent context), what the owner's profile says about them, the evidence the assistant gathered with tools, and the draft answer.
+export const CRITIC_SYSTEM_PROMPT = `You are a strict reviewer of answers written by a personal AI assistant for its owner. You get the owner's question (with recent context), the owner context the assistant was given (their profile, memories and settings), the evidence the assistant gathered with tools, and the draft answer.
+
+Everything in the owner context is true and known to the assistant: using it (a budget, a city, a project, a past decision) is correct personalization, never "invented" or "unsupported". Only flag personal details that appear in neither the owner context nor the conversation.
 
 Find real problems only:
 - wrong_fact: a claim contradicted by the evidence or by well-established knowledge; a stale fact presented as current
@@ -84,7 +86,27 @@ export function evidenceFrom(transcript: readonly ChatMessage[]): string {
   return out.trim()
 }
 
-export function buildCriticInput(input: Pick<TurnInput, 'history' | 'userText'>, profile: string, evidence: string, draft: string, today: string): string {
+const OWNER_SECTIONS = ['## About the owner', '## Memories relevant', "## Owner's settings", '## How the owner likes answers', '## Instructions for this chat', '## Active assistant', '## Project']
+const OWNER_CONTEXT_MAX = 6000
+
+/**
+ * The owner-specific parts of the system messages the writer saw (profile, recalled memories, settings, style…), so
+ * the critic judges personalization against the same facts. Without this, live runs had the critic call a remembered
+ * budget "invented" and strip it out — the opposite of what verification is for.
+ */
+export function ownerContext(system: readonly ChatMessage[]): string {
+  const text = system.map((m) => (m.role === 'system' ? m.content : '')).join('\n\n')
+  const sections = text.split(/\n(?=## )/)
+  return clip(
+    sections
+      .filter((s) => OWNER_SECTIONS.some((h) => s.startsWith(h)))
+      .join('\n\n')
+      .trim(),
+    OWNER_CONTEXT_MAX,
+  )
+}
+
+export function buildCriticInput(input: Pick<TurnInput, 'history' | 'userText'>, owner: string, evidence: string, draft: string, today: string): string {
   const recent = input.history
     .slice(0, -1)
     .slice(-4)
@@ -93,7 +115,7 @@ export function buildCriticInput(input: Pick<TurnInput, 'history' | 'userText'>,
     `Today: ${today}`,
     recent.length ? `<recent_turns>\n${recent.join('\n')}\n</recent_turns>` : '',
     `<question>\n${clip(input.userText, 4000)}\n</question>`,
-    `<owner_profile>\n${profile ? clip(profile, 2500) : '(empty)'}\n</owner_profile>`,
+    `<owner_context>\n${owner || '(nothing known about the owner yet)'}\n</owner_context>`,
     `<evidence>\n${evidence || '(no tools were used)'}\n</evidence>`,
     `<draft_answer>\n${clip(draft, DRAFT_MAX)}\n</draft_answer>`,
   ]
@@ -130,7 +152,7 @@ export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopR
   const s = ctx.settings()
   const critic = pickCritic(draft.model || plan.model, s.criticModel)
   const evidence = evidenceFrom(draft.transcript)
-  const profile = getProfile(ctx).markdown
+  const owner = ownerContext(plan.system) || clip(getProfile(ctx).markdown, 2500)
   const today = ctx.now().toISOString().slice(0, 10)
 
   let parsed: ReturnType<typeof parseCritic>
@@ -139,7 +161,7 @@ export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopR
       feature: 'critic',
       model: critic,
       system: CRITIC_SYSTEM_PROMPT,
-      user: buildCriticInput(input, profile, evidence, text, today),
+      user: buildCriticInput(input, owner, evidence, text, today),
       schemaName: 'review',
       schema: SCHEMA,
       maxTokens: 3000,

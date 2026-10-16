@@ -10,7 +10,7 @@ import type { MemoryKind } from '../../../shared/protocol'
 import { applyCuration, buildCurateInput, clusterMemories, curateMemories } from '../../src/harness/memory/curate'
 import { applyOps, buildExtractInput, learnAndNotify, learnFromTurn, memoryNote, parseOps } from '../../src/harness/memory/extract'
 import { recencyBoost, retrieve, scoreMemories, searchMemories, selectMemories, useBoost } from '../../src/harness/memory/retrieve'
-import { saveMemory } from '../../src/harness/memory/save'
+import { numbersOf, saveMemory } from '../../src/harness/memory/save'
 import { getMemory, guessKind, insertMemory, listMemories, normalizeVector, type StoredMemory } from '../../src/harness/memory/store'
 import { putInterview } from '../../src/harness/state'
 import { store } from './core-fake'
@@ -122,6 +122,16 @@ describe('saveMemory', () => {
     const near = await saveMemory(db, models, { text: 'Lives in Hyderabad (Gachibowli)', kind: 'fact', source: 'auto' }, now, { preferNew: true })
     expect(['replaced', 'created']).toContain(near.outcome)
     expect(listMemories(db).length).toBeGreaterThanOrEqual(1)
+  })
+  it('treats a near-duplicate with a different number as a change (live bug: new budget was dropped as "already known")', async () => {
+    const db = fakeDb()
+    const models = fakeModels()
+    const old = await saveMemory(db, models, { text: 'Budget for a new laptop is about ₹1.5 lakh', kind: 'goal', source: 'manual' }, now)
+    const next = await saveMemory(db, models, { text: 'Budget for a new laptop is ₹2 lakh', kind: 'goal', source: 'manual' }, now, { preferNew: true })
+    expect(next.outcome).toBe('replaced')
+    expect(next.memory.id).toBe(old.memory.id)
+    expect(listMemories(db).map((m) => m.text)).toEqual(['Budget for a new laptop is ₹2 lakh'])
+    expect(numbersOf('₹2,00,000 and 1.5')).toBe('1.5|200000')
   })
   it('refuses secrets', async () => {
     await expect(saveMemory(fakeDb(), fakeModels(), { text: 'my password is hunter2', kind: 'fact', source: 'manual' }, now)).rejects.toThrow(/secret/)

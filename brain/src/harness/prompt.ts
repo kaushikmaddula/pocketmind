@@ -166,7 +166,9 @@ export function profileBlock(profile: Profile | undefined, ownerName?: string): 
       `${ownerName ? `Name: ${ownerName}. ` : ''}No profile yet. When an answer depends on personal details you do not have, assume sensibly and say the assumption in one line.`,
     ].join('\n')
   }
-  return ['## About the owner (their own profile; trust it over general assumptions)', ownerName && !md.includes(ownerName) ? `Name: ${ownerName}` : '', clip(md, PROFILE_MAX_CHARS)]
+  // the profile's own "## Work" headings become "### Work" so they nest under this section
+  const nested = clip(md, PROFILE_MAX_CHARS).replace(/^#{1,2}\s+/gm, '### ')
+  return ['## About the owner (their own profile; trust it over general assumptions)', ownerName && !md.includes(ownerName) ? `Name: ${ownerName}` : '', nested]
     .filter(Boolean)
     .join('\n')
 }
