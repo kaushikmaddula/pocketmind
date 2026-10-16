@@ -5,7 +5,7 @@
 import type { Citation } from '../../../shared/protocol'
 import type { Id } from '../../../shared/protocol'
 import type { ChatMessage, RunContext, Usage } from '../contracts'
-import { addUsage, charge, clip, emptyUsage, errorMessage, mapLimit } from './lib/ctx'
+import { addUsage, clip, emptyUsage, errorMessage, mapLimit } from './lib/ctx'
 import { modelForRole, ownerContext } from './roles'
 import { runAgent, type AgentRunResult } from './subagent'
 
@@ -207,10 +207,8 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
     }
   }
   calls++
-  if (writerUsage) {
-    usage = addUsage(usage, writerUsage)
-    charge(ctx, 'research', { model: finalModel, usage: writerUsage })
-  }
+  // ctx.models charges the budget itself; we only total it for the step/task
+  if (writerUsage) usage = addUsage(usage, writerUsage)
   writeStep.update({ costUsd: writerUsage?.costUsd })
   writeStep.done(`${text.length.toLocaleString('en-IN')} characters, ${sources.length} sources`)
 

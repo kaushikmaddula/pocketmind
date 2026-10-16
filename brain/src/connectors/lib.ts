@@ -1,5 +1,5 @@
 /** Shared plumbing for connectors: provider HTTP calls with readable errors, approval gating, arg readers. */
-import type { ApprovalRequest, RunContext, Tool, ToolResult } from '../contracts'
+import type { Tool } from '../contracts'
 import { BrainError } from '../contracts'
 
 export class ProviderError extends BrainError {
@@ -64,26 +64,6 @@ export async function apiJson<T>(provider: string, url: string, init: ApiInit = 
   const res = await apiFetch(provider, url, init, signal)
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
-}
-
-// ── approvals ──
-
-export type Gate = { approved: true; edits: Record<string, string> } | { approved: false; result: ToolResult }
-
-/**
- * Every draft/act connector tool calls this itself (it knows what a good preview looks like and which fields the
- * owner may edit). Approved edits come back so the tool sends what the owner actually approved.
- */
-export async function gate(ctx: RunContext, req: ApprovalRequest): Promise<Gate> {
-  const { approved, edits } = await ctx.requestApproval(req)
-  if (approved) return { approved: true, edits: { ...(req.editable ?? {}), ...(edits ?? {}) } }
-  return {
-    approved: false,
-    result: {
-      content: `The owner rejected "${req.title}". Do not retry it or try another way to do the same thing; tell the owner it was not done and ask what they want instead.`,
-      display: 'Rejected by you',
-    },
-  }
 }
 
 // ── argument readers (models send loosely typed JSON) ──

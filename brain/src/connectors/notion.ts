@@ -1,6 +1,6 @@
 /** Notion (internal integration token): search, read a page as text, create a page with approval. */
 import type { Db, Env, RunContext, Tool } from '../contracts'
-import { apiJson, argNum, argStr, gate, safeTool, truncate } from './lib'
+import { apiJson, argNum, argStr, safeTool, truncate } from './lib'
 import { getSecret, isConnected } from './store'
 
 const API = 'https://api.notion.com/v1'
@@ -172,19 +172,15 @@ export function notionTools(): Tool[] {
       },
       risk: 'draft',
       title: (a) => `Creating Notion page "${a.title}"`,
+      preview: (a) => `New Notion page **${String(a.title ?? '')}**\n\n${String(a.content ?? '')}`,
+      editable: (a) => ({ title: String(a.title ?? ''), content: String(a.content ?? '') }),
       available,
       async run(args, ctx) {
         const n = await notion(ctx)
         const parentId = notionId(argStr(args, 'parentId'))
         const isDb = argStr(args, 'parentType', false) === 'database'
-        const g = await gate(ctx, {
-          tool: 'notion_create_page',
-          risk: 'draft',
-          title: `Create Notion page "${argStr(args, 'title')}"`,
-          preview: `**${argStr(args, 'title')}**\n\n${argStr(args, 'content')}`,
-          editable: { title: argStr(args, 'title'), content: argStr(args, 'content') },
-        })
-        if (!g.approved) return g.result
+        const title = argStr(args, 'title')
+        const content = argStr(args, 'content', false)
         let titleProp = 'title'
         if (isDb) {
           const db = await n.req<{ properties: Record<string, { type: string }> }>(`/databases/${parentId}`)
@@ -194,8 +190,8 @@ export function notionTools(): Tool[] {
           method: 'POST',
           body: {
             parent: isDb ? { database_id: parentId } : { page_id: parentId },
-            properties: { [titleProp]: { title: [{ type: 'text', text: { content: (g.edits.title ?? '').slice(0, 2000) } }] } },
-            children: textToBlocks(g.edits.content ?? ''),
+            properties: { [titleProp]: { title: [{ type: 'text', text: { content: title.slice(0, 2000) } }] } },
+            children: textToBlocks(content),
           },
         })
         return { content: `Created ${page.url}`, display: 'Page created' }

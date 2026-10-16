@@ -12,7 +12,7 @@ import { getRow, getSecret, saveConnection } from '../../src/connectors/store'
 import { splitMessage } from '../../src/connectors/telegram'
 import { setHarnessHooks } from '../../src/agents/lib/harness'
 import { isoInZone } from '../../src/agents/lib/time'
-import { call, fakeRoute, fakeRun, makeKv, migratedDb } from '../agents/helpers/fakes'
+import { call, fakeRoute, fakeRun, makeKv, migratedDb, viaLoop } from '../agents/helpers/fakes'
 import { mockFetch, status } from './helpers'
 
 const IST = 'Asia/Kolkata'
@@ -118,10 +118,10 @@ describe('Gmail / Calendar / Drive mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, env: googleEnv, approve: () => ({ edits: { subject: 'Edited subject' } }) })
     await saveConnection(run.env, db, 'google', { secret: { accessToken: 'tok', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 } }, 1)
-    const r = await tool(run, 'gmail_send').run({ to: 'ravi@example.com', subject: 'Hi', body: 'See you at 5' }, run)
-    expect(run.approvals[0]).toMatchObject({ tool: 'gmail_send', risk: 'act' })
+    const out = await viaLoop(run, tool(run, 'gmail_send'), { to: 'ravi@example.com', subject: 'Hi', body: 'See you at 5' })
+    expect(run.approvals[0]).toMatchObject({ tool: 'gmail_send', risk: 'act', editable: { to: 'ravi@example.com', subject: 'Hi', body: 'See you at 5' } })
     expect(run.approvals[0]?.preview).toContain('**To:** ravi@example.com')
-    expect(r.content).toMatch(/Sent/)
+    expect(out).toMatch(/Sent/)
     const raw = decodeB64Url(String(f.bodies(/messages\/send/)[0]?.raw))
     expect(raw).toContain('Subject: Edited subject')
     expect(raw).toContain('See you at 5')
@@ -132,8 +132,8 @@ describe('Gmail / Calendar / Drive mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, env: googleEnv, approve: () => false })
     await saveConnection(run.env, db, 'google', { secret: { accessToken: 'tok', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 } }, 1)
-    const r = await tool(run, 'gmail_draft').run({ to: 'a@b.com', subject: 's', body: 'b' }, run)
-    expect(r.content).toMatch(/rejected/)
+    const out = await viaLoop(run, tool(run, 'gmail_draft'), { to: 'a@b.com', subject: 's', body: 'b' })
+    expect(out).toMatch(/did not approve/)
     expect(f.calls).toHaveLength(0)
   })
 
@@ -142,10 +142,10 @@ describe('Gmail / Calendar / Drive mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, env: googleEnv })
     await saveConnection(run.env, db, 'google', { secret: { accessToken: 'tok', refreshToken: 'r', expiresAt: Date.now() + 3_600_000 } }, 1)
-    await tool(run, 'calendar_create_event').run({ title: 'Dentist', start: '2026-10-20T17:00', attendees: ['dr@clinic.in'] }, run)
+    await viaLoop(run, tool(run, 'calendar_create_event'), { title: 'Dentist', start: '2026-10-20T17:00', attendees: ['dr@clinic.in'] })
     expect(f.calls[0]?.url).toContain('sendUpdates=all')
     expect(f.bodies(/events/)[0]).toMatchObject({ summary: 'Dentist', start: { dateTime: '2026-10-20T17:00:00+05:30', timeZone: IST }, end: { dateTime: '2026-10-20T17:30:00+05:30' }, attendees: [{ email: 'dr@clinic.in' }] })
-    expect(run.approvals[0]?.preview).toContain('Invites (emails will be sent): dr@clinic.in')
+    expect(run.approvals[0]?.preview).toContain('Invites will be emailed to: dr@clinic.in')
   })
 
   it('free slots inside working hours around busy blocks', () => {
@@ -171,8 +171,8 @@ describe('Notion mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, approve: () => ({ edits: { title: 'Trip plan v2' } }) })
     await saveConnection(run.env, db, 'notion', { secret: { token: 'secret_x' } }, 1)
-    const r = await tool(run, 'notion_create_page').run({ parentId: '0123456789abcdef0123456789abcdef', title: 'Trip plan', content: 'Day 1: Hampi' }, run)
-    expect(r.content).toContain('https://notion.so/pg')
+    const out = await viaLoop(run, tool(run, 'notion_create_page'), { parentId: '0123456789abcdef0123456789abcdef', title: 'Trip plan', content: 'Day 1: Hampi' })
+    expect(out).toContain('https://notion.so/pg')
     expect(f.calls[0]?.headers.get('notion-version')).toBe('2022-06-28')
     expect(f.bodies(/pages/)[0]).toMatchObject({ parent: { page_id: '0123456789abcdef0123456789abcdef' }, properties: { title: { title: [{ text: { content: 'Trip plan v2' } }] } } })
   })
@@ -291,8 +291,9 @@ describe('custom MCP', () => {
     ])
     const read = await tools[0]?.run({ q: 'durable objects' }, run)
     expect(read?.content).toBe('called search_docs {"q":"durable objects"}')
-    const write = await tools[1]?.run({ title: 'x' }, run)
-    expect(write?.content).toMatch(/rejected/)
+    const write = await viaLoop(run, tools[1] as Tool, { title: 'x' })
+    expect(write).toMatch(/did not approve/)
+    expect(run.approvals.at(-1)?.preview).toContain('Call **create-ticket** on the docs MCP server')
     expect(f.calls.filter((c) => c.body?.includes('create-ticket'))).toHaveLength(0)
     // the session id from initialize is sent back
     expect(f.calls.some((c) => c.headers.get('mcp-session-id') === 'sess-1')).toBe(true)

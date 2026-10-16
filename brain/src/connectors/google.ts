@@ -5,7 +5,7 @@
 import { BrainError, type Db, type Env, type Kv, type RunContext, type Tool } from '../contracts'
 import { formatLocal, isoInZone, localDayRange, parseDateTime, safeTz, zonedParts, zonedToUtc } from '../agents/lib/time'
 import { randomToken } from './crypto'
-import { apiFetch, apiJson, argList, argNum, argStr, gate, safeTool, truncate } from './lib'
+import { apiFetch, apiJson, argList, argNum, argStr, safeTool, truncate } from './lib'
 import { getSecret, isConnected, markError, updateSecret } from './store'
 
 const P = 'Google'
@@ -414,6 +414,8 @@ export function googleTools(): Tool[] {
       },
       risk: 'draft',
       title: (a) => `Drafting an email to ${a.to}`,
+      preview: (a) => mailPreview(a, 'draft'),
+      editable: (a) => ({ to: String(a.to ?? ''), cc: String(a.cc ?? ''), subject: String(a.subject ?? ''), body: String(a.body ?? '') }),
       available,
       async run(args, ctx) {
         return sendOrDraft(args, ctx, 'draft')
@@ -429,6 +431,8 @@ export function googleTools(): Tool[] {
       },
       risk: 'act',
       title: (a) => `Sending an email to ${a.to}`,
+      preview: (a) => mailPreview(a, 'send'),
+      editable: (a) => ({ to: String(a.to ?? ''), cc: String(a.cc ?? ''), subject: String(a.subject ?? ''), body: String(a.body ?? '') }),
       available,
       async run(args, ctx) {
         return sendOrDraft(args, ctx, 'send')
@@ -504,6 +508,20 @@ export function googleTools(): Tool[] {
       },
       risk: 'act',
       title: (a) => `Adding "${a.title}" to your calendar`,
+      preview: (a) => {
+        const attendees = argList(a, 'attendees')
+        return [
+          `Add to Google Calendar: **${String(a.title ?? '')}**`,
+          `${String(a.start ?? '')}${a.end ? ` – ${String(a.end)}` : ' (30 min)'} (your time zone)`,
+          a.location ? `📍 ${String(a.location)}` : '',
+          attendees.length ? `Invites will be emailed to: ${attendees.join(', ')}` : '',
+          a.meet ? 'With a Google Meet link' : '',
+          a.description ? `\n${String(a.description)}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      },
+      editable: (a) => ({ title: String(a.title ?? ''), description: String(a.description ?? '') }),
       available,
       async run(args, ctx) {
         const tz = tzOf(ctx)
@@ -512,25 +530,9 @@ export function googleTools(): Tool[] {
         const end = parseDateTime(args.end, tz) ?? start + 30 * 60_000
         if (end <= start) return { content: 'End must be after start.', isError: true }
         const attendees = argList(args, 'attendees')
-        const g1 = await gate(ctx, {
-          tool: 'calendar_create_event',
-          risk: 'act',
-          title: `Add "${argStr(args, 'title')}" to Google Calendar`,
-          preview: [
-            `**${argStr(args, 'title')}**`,
-            `${formatLocal(start, tz)} – ${formatLocal(end, tz, { date: false })} (${tz})`,
-            args.location ? `📍 ${String(args.location)}` : '',
-            attendees.length ? `Invites (emails will be sent): ${attendees.join(', ')}` : '',
-            args.description ? `\n${String(args.description)}` : '',
-          ]
-            .filter(Boolean)
-            .join('\n'),
-          editable: { title: argStr(args, 'title'), description: argStr(args, 'description', false) },
-        })
-        if (!g1.approved) return g1.result
         const body: Record<string, unknown> = {
-          summary: g1.edits.title,
-          description: g1.edits.description || undefined,
+          summary: argStr(args, 'title'),
+          description: argStr(args, 'description', false) || undefined,
           location: argStr(args, 'location', false) || undefined,
           start: { dateTime: isoInZone(start, tz), timeZone: tz },
           end: { dateTime: isoInZone(end, tz), timeZone: tz },
@@ -539,7 +541,7 @@ export function googleTools(): Tool[] {
         if (args.meet) body.conferenceData = { createRequest: { requestId: randomToken(8), conferenceSolutionKey: { type: 'hangoutsMeet' } } }
         const q = `sendUpdates=${attendees.length ? 'all' : 'none'}${args.meet ? '&conferenceDataVersion=1' : ''}`
         const ev = await g<CalEvent>(ctx, `${CAL}/calendars/primary/events?${q}`, { method: 'POST', body })
-        return { content: `Created: ${ev.summary} ${ev.htmlLink ?? ''}${ev.hangoutLink ? ` Meet: ${ev.hangoutLink}` : ''}`, display: 'Event created' }
+        return { content: `Created: ${ev.summary} on ${formatLocal(start, tz)}–${formatLocal(end, tz, { date: false })} ${ev.htmlLink ?? ''}${ev.hangoutLink ? ` Meet: ${ev.hangoutLink}` : ''}`, display: 'Event created' }
       },
     },
     {
@@ -590,6 +592,11 @@ function rangeFrom(args: Record<string, unknown>, ctx: RunContext, tz: string): 
   return { start, end: Math.max(end, start + 60_000) }
 }
 
+function mailPreview(a: Record<string, unknown>, mode: 'draft' | 'send'): string {
+  const head = mode === 'send' ? 'Send this email from your Gmail:' : 'Save this as a Gmail draft (nothing is sent):'
+  return `${head}\n\n**To:** ${String(a.to ?? '')}${a.cc ? `\n**Cc:** ${String(a.cc)}` : ''}\n**Subject:** ${String(a.subject ?? '')}${a.replyToId ? '\n(reply in the same thread)' : ''}\n\n${String(a.body ?? '')}`
+}
+
 async function sendOrDraft(args: Record<string, unknown>, ctx: RunContext, mode: 'draft' | 'send') {
   const replyToId = argStr(args, 'replyToId', false)
   const reply = replyToId ? await replyHeaders(ctx, replyToId) : undefined
@@ -597,15 +604,7 @@ async function sendOrDraft(args: Record<string, unknown>, ctx: RunContext, mode:
   const to = argStr(args, 'to')
   const cc = argStr(args, 'cc', false)
   const body = argStr(args, 'body')
-  const gt = await gate(ctx, {
-    tool: mode === 'send' ? 'gmail_send' : 'gmail_draft',
-    risk: mode === 'send' ? 'act' : 'draft',
-    title: mode === 'send' ? `Send email to ${to}` : `Save Gmail draft to ${to}`,
-    preview: `**To:** ${to}${cc ? `\n**Cc:** ${cc}` : ''}\n**Subject:** ${subject}${reply ? `\n(reply in thread with ${reply.from})` : ''}\n\n${body}`,
-    editable: { to, cc, subject, body },
-  })
-  if (!gt.approved) return gt.result
-  const raw = encodeB64Url(buildMime({ to: gt.edits.to || to, cc: gt.edits.cc || undefined, subject: gt.edits.subject ?? subject, body: gt.edits.body ?? body, inReplyTo: reply?.inReplyTo || undefined, references: reply?.references }))
+  const raw = encodeB64Url(buildMime({ to, cc: cc || undefined, subject, body, inReplyTo: reply?.inReplyTo || undefined, references: reply?.references }))
   if (mode === 'draft') {
     const d = await g<{ id: string; message: { id: string } }>(ctx, `${GMAIL}/drafts`, { method: 'POST', body: { message: { raw, ...(reply ? { threadId: reply.threadId } : {}) } } })
     return { content: `Draft saved in Gmail (draft id ${d.id}). The owner can send it from Gmail.`, display: 'Draft saved' }

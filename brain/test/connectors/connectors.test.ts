@@ -10,7 +10,7 @@ import { decryptJson, encryptJson, randomToken, safeEqual } from '../../src/conn
 import { Github, errorTail } from '../../src/connectors/github'
 import { getRow, saveConnection } from '../../src/connectors/store'
 import { FAILED_STATES, formatDeployments, logExcerpt, stateOf, type VDeployment } from '../../src/connectors/vercel'
-import { TEST_SECRETS_KEY, call, fakeRoute, fakeRun, migratedDb } from '../agents/helpers/fakes'
+import { TEST_SECRETS_KEY, call, fakeRoute, fakeRun, migratedDb, viaLoop } from '../agents/helpers/fakes'
 import { fixture, mockFetch, status } from './helpers'
 
 const routes = connectors.routes
@@ -153,8 +153,8 @@ describe('GitHub mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, approve: () => false })
     await saveConnection(run.env, db, 'github', { secret: { token: 't', login: 'octo-owner' } }, 1)
-    const r = await tool(run, 'github_create_issue').run({ repo: 'repo-a', title: 'Bug', body: 'Steps' }, run)
-    expect(r.content).toMatch(/rejected/)
+    const out = await viaLoop(run, tool(run, 'github_create_issue'), { repo: 'repo-a', title: 'Bug', body: 'Steps' })
+    expect(out).toMatch(/did not approve/)
     expect(run.approvals[0]).toMatchObject({ tool: 'github_create_issue', risk: 'act', editable: { title: 'Bug', body: 'Steps' } })
     expect(f.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
   })
@@ -164,8 +164,8 @@ describe('GitHub mapping', () => {
     const db = migratedDb()
     const run = fakeRun({ db, approve: () => ({ edits: { title: 'Login fails on iOS 26' } }) })
     await saveConnection(run.env, db, 'github', { secret: { token: 't', login: 'octo-owner' } }, 1)
-    const r = await tool(run, 'github_create_issue').run({ repo: 'repo-a', title: 'Bug', body: 'Steps' }, run)
-    expect(r.content).toMatch(/Opened octo-owner\/repo-a#7/)
+    const out = await viaLoop(run, tool(run, 'github_create_issue'), { repo: 'repo-a', title: 'Bug', body: 'Steps' })
+    expect(out).toMatch(/Opened octo-owner\/repo-a#7/)
     expect(f.bodies(/\/issues$/)[0]).toEqual({ title: 'Login fails on iOS 26', body: 'Steps' })
   })
 
@@ -204,9 +204,10 @@ describe('Vercel mapping', () => {
     const run = await connected('vercel', { token: 't', teamId: 'team_1' })
     const logs = await tool(run, 'vercel_build_logs').run({ deployment: 'dpl_x' }, run)
     expect(logs.content).toMatch(/\*\*project-a\*\* ERROR \(BUILD_UTILS_SPAWN_1\): Command "npm run build" exited with 1/)
-    const r = await tool(run, 'vercel_redeploy').run({ deployment: 'dpl_x' }, run)
-    expect(run.approvals[0]?.title).toBe('Redeploy project-a to production')
-    expect(r.content).toMatch(/Redeploy started: dpl_new/)
+    const out = await viaLoop(run, tool(run, 'vercel_redeploy'), { deployment: 'dpl_x' })
+    expect(run.approvals[0]).toMatchObject({ tool: 'vercel_redeploy', risk: 'act', title: 'Redeploying dpl_x' })
+    expect(run.approvals[0]?.preview).toContain('`dpl_x`')
+    expect(out).toMatch(/Redeploy started: dpl_new/)
     expect(f.bodies(/forceNew/)[0]).toEqual({ name: 'project-a', deploymentId: 'dpl_x', target: 'production' })
     expect(f.calls.find((c) => c.method === 'POST')?.url).toMatch(/teamId=team_1/)
   })

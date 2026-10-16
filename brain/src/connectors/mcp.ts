@@ -5,7 +5,7 @@
  */
 import { BrainError, type Db, type Env, type JsonSchema, type RunContext, type Tool, type ToolResult } from '../contracts'
 import { clip, errorMessage } from '../agents/lib/ctx'
-import { gate, truncate } from './lib'
+import { truncate } from './lib'
 import { getMeta, getSecret, isConnected } from './store'
 
 export const MCP_PROTOCOL = '2025-06-18'
@@ -199,18 +199,10 @@ export function mcpTools(db: Db): Tool[] {
         parameters: t.inputSchema ?? { type: 'object', properties: {} },
         risk: t.readOnly ? 'read' : 'act',
         title: () => `${server.name}: ${t.name}`,
+        preview: (args) => `Call **${t.name}** on the ${server.name} MCP server (${server.host}) with:\n\`\`\`json\n${clip(JSON.stringify(args, null, 2), 3000)}\n\`\`\``,
         available: (ctx: RunContext) => isConnected(ctx.db, 'custom_mcp'),
         async run(args, ctx) {
           try {
-            if (!t.readOnly) {
-              const g = await gate(ctx, {
-                tool: name,
-                risk: 'act',
-                title: `Run ${t.name} on ${server.name}`,
-                preview: `Call **${t.name}** on the ${server.name} MCP server (${server.host}) with:\n\`\`\`json\n${clip(JSON.stringify(args, null, 2), 3000)}\n\`\`\``,
-              })
-              if (!g.approved) return g.result
-            }
             const client = new McpClient(await serverSecret(ctx.env, ctx.db, server.name), ctx.signal)
             return await client.callTool(t.name, args)
           } catch (err) {

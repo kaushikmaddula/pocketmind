@@ -75,7 +75,27 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
       maxTokens: 4000,
     })
     const costUsd = Math.max(meter.spent, loop.usage?.costUsd ?? 0)
+    // core's loop stops "cleanly" (no throw) on budget/abort and reports it in finishReason
+    if (loop.finishReason === 'cancelled' && ctx.signal.aborted) {
+      step.fail('Stopped')
+      throw new BrainError('cancelled', 'Stopped by the owner')
+    }
+    const overBudget = loop.finishReason === 'budget_exceeded' || (loop.finishReason === 'cancelled' && stop.signal.aborted)
     step.update({ costUsd, model: loop.model || model })
+    if (overBudget) {
+      step.fail(`Stopped at its $${cap.toFixed(2)} budget`)
+      const partial = loop.text.trim()
+      return {
+        ...base,
+        model: loop.model || model,
+        text: partial ? `${partial}\n\n(${preset.label} stopped at its budget before finishing.)` : `(${preset.label} stopped: budget reached before finishing.)`,
+        citations: loop.citations ?? [],
+        artifacts: loop.artifacts ?? [],
+        costUsd,
+        loop,
+        stopped: 'budget',
+      }
+    }
     step.done(clip(loop.text, 400))
     return { ...base, model: loop.model || model, text: loop.text, citations: loop.citations ?? [], artifacts: loop.artifacts ?? [], costUsd, loop }
   } catch (err) {

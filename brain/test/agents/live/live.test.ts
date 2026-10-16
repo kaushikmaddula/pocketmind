@@ -3,9 +3,6 @@
  * owner's local tools (gh CLI, Vercel CLI auth file, macOS Keychain) and never printed or written anywhere.
  *   LIVE=1 npx vitest run test/agents/live --testTimeout=600000
  */
-import { execFileSync } from 'node:child_process'
-import { appendFileSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../../src/core/api', async () => (await import('../helpers/core')).fakeCore)
@@ -18,24 +15,25 @@ import { describeCron, nextRuns, parseCron } from '../../../src/agents/cron'
 import { formatLocal, isoInZone } from '../../../src/agents/lib/time'
 import { runResearch } from '../../../src/agents/research'
 import { call, fakeRoute, fakeRun, testSettings } from '../helpers/fakes'
+import { childProcess, env, fs, os } from '../helpers/node'
 import { LiveModels, liveSearchTool } from './openrouter'
 
-const LIVE = process.env.LIVE === '1'
+const LIVE = env.LIVE === '1'
 const log = (title: string, body: unknown) => {
   const text = `\n===== ${title} =====\n${typeof body === 'string' ? body : JSON.stringify(body, null, 2)}\n`
-  if (process.env.LIVE_LOG) appendFileSync(process.env.LIVE_LOG, text)
+  if (env.LIVE_LOG) fs.appendFileSync(env.LIVE_LOG, text)
   else console.log(text)
 }
 const tool = (run: Parameters<NonNullable<typeof connectors.tools>>[0], name: string) => connectors.tools?.(run).find((t) => t.name === name) as Tool
 
 function ghToken(): string {
-  return execFileSync('gh', ['auth', 'token']).toString().trim()
+  return childProcess.execFileSync('gh', ['auth', 'token']).toString().trim()
 }
 function vercelToken(): string {
-  return (JSON.parse(readFileSync(`${homedir()}/Library/Application Support/com.vercel.cli/auth.json`, 'utf8')) as { token: string }).token
+  return (JSON.parse(fs.readFileSync(`${os.homedir()}/Library/Application Support/com.vercel.cli/auth.json`, 'utf8')) as { token: string }).token
 }
 function openrouterKey(): string {
-  return execFileSync('security', ['find-generic-password', '-s', 'codex-openrouter-api-key', '-w']).toString().trim()
+  return childProcess.execFileSync('security', ['find-generic-password', '-s', 'codex-openrouter-api-key', '-w']).toString().trim()
 }
 
 describe.skipIf(!LIVE)('LIVE connectors', () => {

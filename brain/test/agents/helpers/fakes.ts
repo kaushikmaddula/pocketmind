@@ -28,7 +28,7 @@ import type {
 } from '../../../src/contracts'
 import type { Approval, Citation, DeviceAction, DeviceActionKind, DeviceActionResult, Message } from '../../../../shared/protocol'
 import { modules } from '../../../src/modules'
-export { fakeCore, memMessages, thinLoop } from './core'
+export { fakeCore, memMessages } from './core'
 
 export function makeDb(): Db {
   const sqlite = new DatabaseSync(':memory:')
@@ -314,6 +314,12 @@ export function fakeRoute(opts: FakeOpts = {}): FakeRoute {
     waitUntil(p) {
       pending.push(p.catch(() => {}))
     },
+    stopRun(runId) {
+      const r = runs.find((x) => x.runId === runId)
+      r?.controller.abort()
+      return !!r
+    },
+    finishRun() {},
     timers: {
       set: (k, at) => void timerMap.set(k, at),
       clear: (k) => void timerMap.delete(k),
@@ -364,4 +370,21 @@ export async function call(routes: { method: string; path: string; handler: (r: 
   const hit = candidates[0]
   if (!hit) throw new Error(`no route ${method} ${path}`)
   return hit.r.handler(req(method, path, body), hit.params, rc)
+}
+
+/**
+ * Runs one tool call through core's real loop (so draft/act tools get the real approval gate: preview, editable,
+ * edits merged into args) and returns the tool message the model would see.
+ */
+export async function viaLoop(ctx: FakeRun, tool: Tool, args: Record<string, unknown>): Promise<string> {
+  const { runAgentLoopImpl } = await import('../../../src/core/loop')
+  let n = 0
+  const models = new FakeModels((r) => {
+    if (n++ === 0) return result('', { toolCalls: [{ id: 'call-1', type: 'function', function: { name: tool.name, arguments: JSON.stringify(args) } }], model: r.model })
+    return result('done', { model: r.model })
+  })
+  const loopCtx = Object.assign(Object.create(Object.getPrototypeOf(ctx)), ctx, { models }) as FakeRun
+  const out = await runAgentLoopImpl(loopCtx, { model: 'test/loop', messages: [{ role: 'user', content: 'go' }], tools: [tool], feature: 'test', streamToOwner: false })
+  const msg = out.transcript.find((m) => m.role === 'tool')
+  return msg && msg.role === 'tool' ? msg.content : ''
 }

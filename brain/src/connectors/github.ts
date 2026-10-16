@@ -1,6 +1,6 @@
 /** GitHub (personal access token): repos, PRs, issues, failed Actions runs, files; issue/comment with approval. */
 import type { Db, Env, RunContext, Tool } from '../contracts'
-import { apiFetch, apiJson, argList, argNum, argStr, gate, relTime, safeTool, truncate } from './lib'
+import { apiFetch, apiJson, argList, argNum, argStr, relTime, safeTool, truncate } from './lib'
 import { getSecret, isConnected } from './store'
 
 const API = 'https://api.github.com'
@@ -326,22 +326,19 @@ export function githubTools(): Tool[] {
       },
       risk: 'act',
       title: (a) => `Opening an issue in ${a.repo}`,
+      preview: (a) => {
+        const labels = argList(a, 'labels')
+        return `Open a new issue in **${String(a.repo)}**\n\n**Title:** ${String(a.title ?? '')}${labels.length ? `\n**Labels:** ${labels.join(', ')}` : ''}\n\n${String(a.body ?? '')}`
+      },
+      editable: (a) => ({ title: String(a.title ?? ''), body: String(a.body ?? '') }),
       available,
       async run(args, ctx) {
         const gh = await github(ctx)
         const repo = normRepo(gh, argStr(args, 'repo'))
         const labels = argList(args, 'labels')
-        const g = await gate(ctx, {
-          tool: 'github_create_issue',
-          risk: 'act',
-          title: `Open issue in ${repo}`,
-          preview: `**Repo:** ${repo}\n**Title:** ${argStr(args, 'title')}${labels.length ? `\n**Labels:** ${labels.join(', ')}` : ''}\n\n${argStr(args, 'body')}`,
-          editable: { title: argStr(args, 'title'), body: argStr(args, 'body') },
-        })
-        if (!g.approved) return g.result
         const issue = await gh.send<{ number: number; html_url: string }>('POST', `/repos/${repo}/issues`, {
-          title: g.edits.title,
-          body: g.edits.body,
+          title: argStr(args, 'title'),
+          body: argStr(args, 'body', false),
           ...(labels.length ? { labels } : {}),
         })
         return { content: `Opened ${repo}#${issue.number}: ${issue.html_url}`, display: `Opened #${issue.number}` }
@@ -357,20 +354,14 @@ export function githubTools(): Tool[] {
       },
       risk: 'draft',
       title: (a) => `Commenting on ${a.repo}#${a.number}`,
+      preview: (a) => `Comment on **${String(a.repo)}#${String(a.number)}**:\n\n${String(a.body ?? '')}`,
+      editable: (a) => ({ body: String(a.body ?? '') }),
       available,
       async run(args, ctx) {
         const gh = await github(ctx)
         const repo = normRepo(gh, argStr(args, 'repo'))
         const num = argNum(args, 'number', 0, 1, Number.MAX_SAFE_INTEGER)
-        const g = await gate(ctx, {
-          tool: 'github_comment',
-          risk: 'draft',
-          title: `Comment on ${repo}#${num}`,
-          preview: argStr(args, 'body'),
-          editable: { body: argStr(args, 'body') },
-        })
-        if (!g.approved) return g.result
-        const c = await gh.send<{ html_url: string }>('POST', `/repos/${repo}/issues/${num}/comments`, { body: g.edits.body })
+        const c = await gh.send<{ html_url: string }>('POST', `/repos/${repo}/issues/${num}/comments`, { body: argStr(args, 'body') })
         return { content: `Commented: ${c.html_url}`, display: 'Comment posted' }
       },
     },

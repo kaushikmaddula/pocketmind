@@ -154,8 +154,6 @@ describe('deep research orchestration', () => {
     expect(kinds.filter((k) => k === 'plan')).toHaveLength(1)
     expect(kinds.filter((k) => k === 'check')).toHaveLength(1)
     expect([...ctx.steps.values()].filter((s) => s.name === 'researcher')).toHaveLength(3)
-    // writer usage was charged against the budget
-    expect(ctx.charges.some((c) => c.feature === 'research')).toBe(true)
   })
 
   it('critic rewrites the answer with a replace event when it finds material issues', async () => {

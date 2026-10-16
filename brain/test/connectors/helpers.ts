@@ -1,6 +1,5 @@
 /** Fetch stub for connector tests: match by method + URL regex, answer with JSON (or a Response), record calls. */
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { cwd, fs } from '../agents/helpers/node'
 import { vi } from 'vitest'
 
 export interface Recorded {
@@ -13,7 +12,7 @@ export interface Recorded {
 type Handler = (url: URL, init: RequestInit & { bodyText?: string }) => unknown
 
 export function fixture<T = unknown>(name: string): T {
-  return JSON.parse(readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url).href), 'utf8')) as T
+  return JSON.parse(fs.readFileSync(`${cwd}/test/connectors/fixtures/${name}`, 'utf8')) as T
 }
 
 export function mockFetch(routes: [string, RegExp, Handler | unknown][]) {

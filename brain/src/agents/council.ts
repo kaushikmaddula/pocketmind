@@ -4,7 +4,7 @@
  */
 import type { Id } from '../../../shared/protocol'
 import type { ChatMessage, ModelResult, RunContext, Usage } from '../contracts'
-import { addUsage, charge, clip, emptyUsage, errorMessage } from './lib/ctx'
+import { addUsage, clip, emptyUsage, errorMessage } from './lib/ctx'
 
 export interface CouncilOptions {
   /** full prompt for the members: system + history ending with the user's message */
@@ -69,7 +69,6 @@ export async function runCouncil(ctx: RunContext, opts: CouncilOptions): Promise
           maxTokens: opts.maxTokens ?? 3000,
           signal: ctx.signal,
         })
-        charge(ctx, 'council', r)
         usage = addUsage(usage, r.usage)
         step.update({ costUsd: r.usage.costUsd, model: r.model || model })
         step.done(clip(r.text, 500))
@@ -121,10 +120,7 @@ export async function runCouncil(ctx: RunContext, opts: CouncilOptions): Promise
       judgeModel = chunk.model || judgeModel
     }
   }
-  if (judgeUsage) {
-    usage = addUsage(usage, judgeUsage)
-    charge(ctx, 'council', { model: judgeModel, usage: judgeUsage })
-  }
+  if (judgeUsage) usage = addUsage(usage, judgeUsage)
   judge.update({ costUsd: judgeUsage?.costUsd })
   judge.done(`Merged ${good.length} answers`)
   return { text, answers, usage, model: judgeModel, steps: answers.length + 1 }

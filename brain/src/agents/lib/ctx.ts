@@ -32,19 +32,6 @@ export function sumUsage(list: (Usage | undefined)[]): Usage {
   return list.reduce<Usage>((acc, u) => addUsage(acc, u), emptyUsage())
 }
 
-/**
- * Records a direct model call (one we made with ctx.models, not through runAgentLoop) against the budget.
- * Never lets a budget error from bookkeeping hide the answer we already have; the next call will be refused instead.
- */
-export function charge(ctx: RunContext, feature: string, result: Pick<ModelResult, 'model' | 'usage'>): void {
-  try {
-    ctx.chargeUsage(feature, result.model, result.usage)
-  } catch (err) {
-    if (err instanceof BrainError && err.code === 'budget_exceeded') return
-    console.warn('chargeUsage failed', err instanceof Error ? err.message : err)
-  }
-}
-
 /** Tracks spend for one subagent and aborts it when the cap is crossed. */
 export class CostMeter {
   spent = 0

@@ -3,7 +3,7 @@
  * through a goal step by step (navigate, click, type, select). Before any step that could pay, book, send, post or
  * delete, it stops and asks the owner — and a rejection ends the task.
  */
-import puppeteer, { type Browser, type Page } from '@cloudflare/puppeteer'
+import puppeteer, { type Browser, type Page } from './puppeteer.js'
 import type { RunContext, Tool, ToolResult } from '../contracts'
 import { clip, errorMessage } from '../agents/lib/ctx'
 import { argNum, argStr, safeTool, truncate } from './lib'
@@ -120,7 +120,7 @@ async function settle(page: Page): Promise<void> {
 
 async function launch(ctx: RunContext): Promise<Browser> {
   if (!ctx.env.BROWSER) throw new Error('Browser Rendering is not enabled on this Brain (env.BROWSER binding missing)')
-  return puppeteer.launch(ctx.env.BROWSER as unknown as Parameters<typeof puppeteer.launch>[0], { keep_alive: 60_000 })
+  return puppeteer.launch(ctx.env.BROWSER, { keep_alive: 60_000 })
 }
 
 async function screenshotToFiles(ctx: RunContext, page: Page, name: string): Promise<string | undefined> {

@@ -10,7 +10,7 @@ import { BRIEFING_SCHEDULE_ID, TIMER_PREFIX, getSchedule, isNewMatch, syncBriefi
 import { getTask, insertTask, reapInterrupted } from '../../src/agents/tasks'
 import { latestBriefing } from '../../src/agents/briefing'
 import type { HarnessHooks } from '../../src/contracts'
-import { FakeModels, call, fakeRoute, memMessages, result, testSettings, usage } from './helpers/fakes'
+import { FakeModels, call, fakeRoute, memMessages, result, testSettings, usage, viaLoop } from './helpers/fakes'
 
 const routes = agents.routes
 const NOW = Date.UTC(2026, 9, 16, 4, 30) // Fri 16 Oct 2026 10:00 IST
@@ -294,9 +294,10 @@ describe('agent tools', () => {
     })
     const rc = fakeRoute({ now: clock })
     const run = rc.createRun({})
-    const r = await tool('create_schedule').run({ kind: 'prompt', cron: '30 7 * * *', prompt: 'AI news for me' }, run)
-    expect(run.approvals[0]?.preview).toMatch(/Next runs: Sat 17 Oct 2026, 07:30 · Sun 18 Oct 2026, 07:30 · Mon 19 Oct 2026, 07:30/)
-    expect(r.content).toMatch(/Scheduled/)
+    const out = await viaLoop(run, tool('create_schedule'), { kind: 'prompt', cron: '30 7 * * *', prompt: 'AI news for me' })
+    expect(run.approvals[0]).toMatchObject({ tool: 'create_schedule', risk: 'draft' })
+    expect(run.approvals[0]?.preview).toMatch(/Every day at 07:30 \(Asia\/Kolkata\)\nNext runs: \w{3} \d+ \w{3} \d{4}, 07:30 · \w{3} \d+ \w{3} \d{4}, 07:30 · \w{3} \d+ \w{3} \d{4}, 07:30/)
+    expect(out).toMatch(/Scheduled/)
     expect(seen[0]).toMatchObject({ kind: 'prompt', cron: '30 7 * * *', prompt: 'AI news for me' })
   })
 
@@ -305,8 +306,8 @@ describe('agent tools', () => {
     setSelfFetch(fetchSpy)
     const rc = fakeRoute({ approve: () => false })
     const run = rc.createRun({})
-    const r = await tool('create_schedule').run({ kind: 'prompt', cron: '0 9 * * *', prompt: 'x' }, run)
-    expect(r.content).toMatch(/rejected/)
+    const out = await viaLoop(run, tool('create_schedule'), { kind: 'prompt', cron: '0 9 * * *', prompt: 'x' })
+    expect(out).toMatch(/did not approve/)
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 

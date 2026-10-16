@@ -1,7 +1,6 @@
 /** Orchestration tools the main chat can call: spawn_agents, deep_research, create_schedule, list_tasks. */
 import type { Citation } from '../../../shared/protocol'
 import type { RunContext, Tool, ToolResult } from '../contracts'
-import { gate } from '../connectors/lib'
 import { CronError, describeCron, nextRuns, parseCron } from './cron'
 import { clip, errorMessage, mapLimit } from './lib/ctx'
 import { selfJson } from './lib/self'
@@ -123,6 +122,8 @@ export function agentTools(): Tool[] {
       },
       risk: 'draft',
       title: (a) => `Scheduling ${a.title ?? a.kind}`,
+      preview: (a) => schedulePreview(a),
+      editable: (a) => ({ title: typeof a.title === 'string' ? a.title : '', prompt: typeof a.prompt === 'string' ? a.prompt : '', condition: typeof a.condition === 'string' ? a.condition : '' }),
       async run(args, ctx) {
         return createScheduleTool(args, ctx)
       },
@@ -177,30 +178,40 @@ async function createScheduleTool(args: Record<string, unknown>, ctx: RunContext
   if (!runs.length) return { content: `"${cron}" never runs. Pick another schedule.`, isError: true }
   if ((kind === 'prompt' || kind === 'watch') && !(typeof args.prompt === 'string' && args.prompt.trim())) return { content: 'prompt is required for this kind', isError: true }
   if (kind === 'watch' && !(typeof args.condition === 'string' && args.condition.trim())) return { content: 'condition is required for a watch', isError: true }
-  const title = typeof args.title === 'string' && args.title.trim() ? args.title.trim() : kind === 'briefing' ? 'Morning briefing' : kind === 'review' ? 'Weekly review' : clip(String(args.prompt ?? ''), 60)
-  const g = await gate(ctx, {
-    tool: 'create_schedule',
-    risk: 'draft',
-    title: `Schedule: ${title}`,
-    preview: [
-      `**${title}** (${kind})`,
-      `${description} — ${tz}`,
-      `Next runs: ${runs.map((t) => formatLocal(t, tz)).join(' · ')}`,
-      args.prompt ? `\nEach run: ${String(args.prompt)}` : '',
-      args.condition ? `Notify only when: ${String(args.condition)}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    editable: { title, prompt: typeof args.prompt === 'string' ? args.prompt : '', condition: typeof args.condition === 'string' ? args.condition : '' },
-  })
-  if (!g.approved) return g.result
+  const title = scheduleTitle(args)
   const s = await selfJson<{ id: string; nextRunAt?: number }>(ctx.env, '/v1/schedules', {
     kind,
     cron,
-    title: g.edits.title || title,
-    prompt: g.edits.prompt || undefined,
-    condition: g.edits.condition || undefined,
+    title,
+    prompt: typeof args.prompt === 'string' && args.prompt.trim() ? args.prompt : undefined,
+    condition: typeof args.condition === 'string' && args.condition.trim() ? args.condition : undefined,
     assistantId: typeof args.assistantId === 'string' ? args.assistantId : undefined,
   })
-  return { content: `Scheduled "${g.edits.title || title}" (${description}, id ${s.id}). Next run ${s.nextRunAt ? formatLocal(s.nextRunAt, tz) : formatLocal(runs[0] as number, tz)}.`, display: 'Schedule saved' }
+  return { content: `Scheduled "${title}" (${description}, id ${s.id}). Next run ${s.nextRunAt ? formatLocal(s.nextRunAt, tz) : formatLocal(runs[0] as number, tz)}.`, display: 'Schedule saved' }
+}
+
+function scheduleTitle(args: Record<string, unknown>): string {
+  const kind = String(args.kind ?? 'prompt')
+  if (typeof args.title === 'string' && args.title.trim()) return args.title.trim()
+  return kind === 'briefing' ? 'Morning briefing' : kind === 'review' ? 'Weekly review' : clip(String(args.prompt ?? ''), 60)
+}
+
+/** Approval card for create_schedule: what runs, when (next three times in the owner's zone), and the condition. */
+export function schedulePreview(args: Record<string, unknown>, now = Date.now(), tz = 'Asia/Kolkata'): string {
+  const cron = typeof args.cron === 'string' ? args.cron.trim() : ''
+  let when: string
+  try {
+    const c = parseCron(cron)
+    when = `${describeCron(c)} (${tz})\nNext runs: ${nextRuns(c, now, tz, 3).map((t) => formatLocal(t, tz)).join(' · ')}`
+  } catch (err) {
+    when = `Invalid cron "${cron}": ${errorMessage(err)}`
+  }
+  return [
+    `New ${String(args.kind ?? 'prompt')} schedule: **${scheduleTitle(args)}**`,
+    when,
+    args.prompt ? `\nEach run: ${String(args.prompt)}` : '',
+    args.condition ? `Notify only when: ${String(args.condition)}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n')
 }

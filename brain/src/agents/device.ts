@@ -205,6 +205,15 @@ export function deviceTools(): Tool[] {
       const r = d.build(args, DEFAULT_TZ)
       return typeof r === 'string' ? d.name : r[0]
     },
+    // approval card for draft/act actions (core's loop asks before run); the phone then just does it
+    preview: (args) => {
+      const r = d.build(args, DEFAULT_TZ)
+      if (typeof r === 'string') return `${d.description}\n\n(${r})`
+      const lines = Object.entries(r[1])
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `**${k}:** ${typeof v === 'number' && /At$/.test(k) ? formatLocal(v, DEFAULT_TZ) : String(v)}`)
+      return `On your phone: **${r[0]}**\n\n${lines.join('\n')}`
+    },
     async run(args, ctx) {
       const built = d.build(args, safeTz(ctx.settings().timezone))
       if (typeof built === 'string') return { content: `Can't do that: ${built}.`, isError: true }

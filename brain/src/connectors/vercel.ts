@@ -1,7 +1,7 @@
 /** Vercel (access token): projects, deployments with state, build logs on failure, redeploy with approval. */
 import type { Db, Env, RunContext, Tool } from '../contracts'
 import { clip } from '../agents/lib/ctx'
-import { apiJson, argNum, argStr, gate, relTime, safeTool, truncate } from './lib'
+import { apiJson, argNum, argStr, relTime, safeTool, truncate } from './lib'
 import { getSecret, isConnected } from './store'
 
 const API = 'https://api.vercel.com'
@@ -221,19 +221,13 @@ export function vercelTools(): Tool[] {
       },
       risk: 'act',
       title: (a) => `Redeploying ${a.deployment}`,
+      preview: (a) =>
+        `Rebuild Vercel deployment \`${String(a.deployment)}\` from the same commit and ship it to **${a.target ? String(a.target) : 'the same target as before (production stays production)'}**.`,
       available,
       async run(args, ctx) {
         const v = await vercel(ctx)
         const d = await v.deployment(argStr(args, 'deployment'))
         const target = argStr(args, 'target', false) as 'production' | 'preview' | ''
-        const where = target || (d.target === 'production' ? 'production' : 'preview')
-        const g = await gate(ctx, {
-          tool: 'vercel_redeploy',
-          risk: 'act',
-          title: `Redeploy ${d.name} to ${where}`,
-          preview: `Rebuild **${d.name}** from deployment \`${d.id}\`${d.meta?.githubCommitMessage ? ` ("${d.meta.githubCommitMessage.split('\n')[0]}")` : ''} and ship it to **${where}**.`,
-        })
-        if (!g.approved) return g.result
         const r = await v.redeploy({ uid: d.id, name: d.name, target: d.target }, target || undefined)
         return { content: `Redeploy started: ${r.id} https://${r.url} (${r.readyState ?? 'QUEUED'})${r.inspectorUrl ? ` — ${r.inspectorUrl}` : ''}`, display: 'Redeploy started' }
       },
