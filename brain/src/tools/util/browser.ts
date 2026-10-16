@@ -6,6 +6,7 @@
  */
 import { BrainError } from '../../contracts'
 import { assertPublicUrl } from './net'
+import { loadPuppeteer, type PBrowser, type PPage, type Puppeteer } from './puppeteer-loader.js'
 
 export interface RenderedPage {
   url: string
@@ -13,9 +14,8 @@ export interface RenderedPage {
   title: string
 }
 
-type Puppeteer = (typeof import('@cloudflare/puppeteer'))['default']
-type Browser = Awaited<ReturnType<Puppeteer['launch']>>
-type Endpoint = Parameters<Puppeteer['launch']>[0]
+type Browser = PBrowser
+type Endpoint = Fetcher
 
 const isRateLimit = (e: unknown) => /429|rate limit/i.test((e as Error)?.message ?? '')
 
@@ -43,10 +43,10 @@ async function getBrowser(puppeteer: Puppeteer, endpoint: Endpoint): Promise<Bro
 
 export async function renderPage(browserBinding: Fetcher, rawUrl: string, opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<RenderedPage> {
   const target = assertPublicUrl(rawUrl)
-  const { default: puppeteer } = await import('@cloudflare/puppeteer')
-  const endpoint = browserBinding as unknown as Endpoint
+  const puppeteer = await loadPuppeteer()
+  const endpoint = browserBinding
   let browser: Browser | undefined
-  let page: Awaited<ReturnType<Browser['newPage']>> | undefined
+  let page: PPage | undefined
   const timeout = opts.timeoutMs ?? 25_000
   try {
     browser = await getBrowser(puppeteer, endpoint)

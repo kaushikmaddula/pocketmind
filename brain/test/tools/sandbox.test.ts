@@ -1,11 +1,8 @@
-import { readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { runSandboxed } from '../../src/tools/code/sandbox'
 import { runCode } from '../../src/tools/code/run-code'
 import { getArtifact } from '../../src/tools/artifacts'
-import { fakeCtx } from './helpers'
+import { fakeCtx, nodeImport } from './helpers'
 
 describe('QuickJS sandbox', () => {
   it('returns the last expression and captures console', async () => {
@@ -80,9 +77,12 @@ describe('QuickJS sandbox', () => {
 })
 
 describe('vendored QuickJS wasm', () => {
-  it('matches the installed loader version byte for byte', () => {
-    const vendored = readFileSync(fileURLToPath(new URL('../../src/tools/code/quickjs.wasm', import.meta.url).href))
-    const installed = readFileSync(createRequire(import.meta.url).resolve('@jitl/quickjs-wasmfile-release-sync/wasm'))
+  it('matches the installed loader version byte for byte', async () => {
+    const { readFileSync } = await nodeImport('fs')
+    const { createRequire } = await nodeImport('module')
+    const { fileURLToPath } = await nodeImport('url')
+    const vendored = readFileSync(fileURLToPath(new URL('../../src/tools/code/quickjs.wasm', (import.meta as unknown as { url: string }).url).href))
+    const installed = readFileSync(createRequire((import.meta as unknown as { url: string }).url).resolve('@jitl/quickjs-wasmfile-release-sync/wasm'))
     expect(vendored.equals(installed)).toBe(true)
   })
 })

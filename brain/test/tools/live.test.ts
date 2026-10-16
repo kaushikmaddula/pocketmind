@@ -3,8 +3,6 @@
  *   LIVE_TOOLS=1 npx vitest run test/tools/live.test.ts   (key from OPENROUTER_API_KEY or the macOS Keychain)
  * Embeddings use the hashing fake here (Workers AI only exists inside workerd; the live worker covers bge-m3).
  */
-import { execFileSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ModelRequest, ModelResult } from '../../src/contracts'
 import { runCode } from '../../src/tools/code/run-code'
@@ -16,7 +14,10 @@ import { toBase64 } from '../../src/tools/util/text'
 import { weather } from '../../src/tools/weather'
 import { webFetch } from '../../src/tools/web-fetch'
 import { ddgSearch, sonarSearch, webSearch } from '../../src/tools/web-search'
-import { fakeCtx, fakeModels, type FakeCtx } from './helpers'
+import { fakeCtx, fakeModels, nodeImport, type FakeCtx } from './helpers'
+
+const { execFileSync } = await nodeImport('child_process')
+const { writeFileSync } = await nodeImport('fs')
 
 const LIVE = process.env.LIVE_TOOLS === '1'
 /** env var, else the owner's macOS Keychain entry (never printed) */

@@ -1,5 +1,21 @@
 /** Test fakes for the tools module: a real SQLite Db (node:sqlite, FTS5 on), in-memory Files, a scriptable ModelClient. */
-import { DatabaseSync } from 'node:sqlite'
+/**
+ * Node built-ins are loaded untyped on purpose: a typed `import 'node:…'` pulls @types/node globals into the one
+ * tsconfig program, and Node's setTimeout overloads then break core's Workers-typed code.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const nodeImport = (name: string): Promise<any> => import(/* @vite-ignore */ `node:${name}`)
+
+interface SqliteStatement {
+  all(...p: unknown[]): unknown[]
+  get(...p: unknown[]): unknown
+  run(...p: unknown[]): { changes: number | bigint }
+}
+interface DatabaseSync {
+  exec(sql: string): void
+  prepare(sql: string): SqliteStatement
+}
+const { DatabaseSync } = (await nodeImport('sqlite')) as { DatabaseSync: new (path: string) => DatabaseSync }
 import type { BrainSettings } from '../../../shared/protocol'
 import type { Db, Files, Kv, ModelClient, ModelRequest, ModelResult, RouteContext, RunContext, SqlValue } from '../../src/contracts'
 import { tools } from '../../src/tools'
@@ -195,6 +211,8 @@ export function routeCtx(ctx: FakeCtx): RouteContext & { flush(): Promise<void> 
     createRun: () => ctx,
     sse: () => new Response(''),
     waitUntil: (p) => void ctx.pending.push(p),
+    stopRun: () => false,
+    finishRun: () => undefined,
     timers: {
       set: (k, at) => void ctx.timerMap.set(k, at),
       clear: (k) => void ctx.timerMap.delete(k),

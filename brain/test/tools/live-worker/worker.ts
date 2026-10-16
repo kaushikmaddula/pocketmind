@@ -143,6 +143,8 @@ export class ToolsLive extends DurableObject<Env> {
       createRun: () => run,
       sse: () => new Response('n/a'),
       waitUntil: (p) => this.ctx.waitUntil(p),
+      stopRun: () => false,
+      finishRun: () => undefined,
       timers: { set: () => undefined, clear: () => undefined, list: () => [] },
       now: () => new Date(),
     }
