@@ -43,8 +43,19 @@ export async function findChats(ctx: Pick<ToolContext, 'db' | 'models'>, query: 
   return hits
     .map((h, i) => ({ h, s: scores[i] ?? 0 }))
     .sort((a, b) => b.s - a.s)
+    .filter(perConversation(2))
     .slice(0, limit)
     .map((x) => ({ ...x.h, score: Number(x.s.toFixed(4)) }))
+}
+
+/** At most `n` hits per conversation, so one long chat can't crowd out the others. */
+function perConversation(n: number) {
+  const seen = new Map<string, number>()
+  return (x: { h: SearchHit }) => {
+    const c = (seen.get(x.h.conversationId) ?? 0) + 1
+    seen.set(x.h.conversationId, c)
+    return c <= n
+  }
 }
 
 function safeSearch(ctx: Pick<ToolContext, 'db'>, q: string, limit: number): SearchHit[] {

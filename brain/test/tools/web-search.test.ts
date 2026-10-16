@@ -124,6 +124,12 @@ describe('web_search tool', () => {
       { title: 'Apple iPhone 17 (Black, 256 GB) - Flipkart', url: 'https://www.flipkart.com/apple-iphone-17-black-256-gb/p/itm6eb', snippet: 'Flipkart lists it at ₹82,900.', published: undefined, engine: 'sonar' },
     ])
     expect(parseSonar('no list here', [{ url: 'https://a.example/', title: 'A' }])[0]).toMatchObject({ url: 'https://a.example/', title: 'A' })
+    const prose = parseSonar('Apple lists the iPhone 17 from **₹99,900**.[1] Flipkart sells it for ₹82,900.[2][1] Other text.', [
+      { url: 'https://www.apple.com/in/iphone/', title: 'www.apple.com › in › shopBuy iPhone 17' },
+      { url: 'https://www.flipkart.com/x', title: 'Flipkart' },
+    ])
+    expect(prose[0]).toMatchObject({ title: 'Buy iPhone 17', snippet: 'Apple lists the iPhone 17 from ₹99,900. Flipkart sells it for ₹82,900.' })
+    expect(prose[1]?.snippet).toBe('Flipkart sells it for ₹82,900.')
   })
 
   it('reports a clear error when every engine fails', async () => {

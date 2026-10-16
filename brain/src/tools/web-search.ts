@@ -195,7 +195,20 @@ export function parseSonar(content: string, citations: { url: string; title?: st
     hits.push({ title, url, snippet, published, engine: 'sonar' })
   }
   if (hits.length) return hits
-  return citations.map((c) => ({ title: c.title ?? domainOf(c.url), url: c.url, snippet: '', engine: 'sonar' as const }))
+  // free-form answer: give each citation the sentences that cite it ("… ₹99,900.[1][3]")
+  const bySource = new Map<number, string[]>()
+  for (const sentence of content.replace(/\*\*/g, '').split(/(?<=[.!?](?:\[\d+\])*)\s+|\n+/)) {
+    for (const m of sentence.matchAll(/\[(\d+)\]/g)) {
+      const k = Number(m[1]) - 1
+      bySource.set(k, [...(bySource.get(k) ?? []), sentence.replace(/\[\d+\]/g, '').replace(/^[-*\d.\s]+/, '').trim()])
+    }
+  }
+  return citations.map((c, i) => ({
+    title: c.title?.replace(/^[\w.-]+ › .*?(?=[A-Z])/, '') || domainOf(c.url),
+    url: c.url,
+    snippet: oneLine((bySource.get(i) ?? []).join(' '), 600),
+    engine: 'sonar' as const,
+  }))
 }
 
 export async function sonarSearch(ctx: Pick<ToolContext, 'env' | 'signal' | 'chargeUsage'>, query: string, opts: SearchOptions): Promise<SearchHit[]> {

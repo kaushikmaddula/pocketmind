@@ -3,7 +3,7 @@
  *   LIVE_TOOLS=1 npx vitest run test/tools/live.test.ts   (key from OPENROUTER_API_KEY or the macOS Keychain)
  * Embeddings use the hashing fake here (Workers AI only exists inside workerd; the live worker covers bge-m3).
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ModelRequest, ModelResult } from '../../src/contracts'
 import { runCode } from '../../src/tools/code/run-code'
 import { convertCurrency } from '../../src/tools/currency'
@@ -15,6 +15,14 @@ import { weather } from '../../src/tools/weather'
 import { webFetch } from '../../src/tools/web-fetch'
 import { ddgSearch, sonarSearch, webSearch } from '../../src/tools/web-search'
 import { fakeCtx, fakeModels, nodeImport, type FakeCtx } from './helpers'
+
+vi.mock('../../src/core/api', async (orig) => ({
+  ...(await orig<typeof import('../../src/core/api')>()),
+  saveAttachment: async (ctx: FakeCtx, bytes: Uint8Array, mime: string, name: string) => {
+    const { id, size } = await ctx.files.put(bytes.slice().buffer as ArrayBuffer, { mime, name })
+    return { id, kind: 'image', name, mime, size, url: `/v1/attachments/${id}` }
+  },
+}))
 
 const { execFileSync } = await nodeImport('child_process')
 const { writeFileSync } = await nodeImport('fs')
@@ -61,6 +69,11 @@ describe.skipIf(!LIVE)('LIVE tools', () => {
     expect(res.citations?.length).toBeGreaterThan(2)
   }, 60_000)
 
+  it.skipIf(!process.env.LIVE_QUERY)('web_search for LIVE_QUERY (debugging aid)', async () => {
+    const res = await webSearch.run({ query: process.env.LIVE_QUERY ?? '' }, liveCtx())
+    log('web_search LIVE_QUERY', res.content)
+  }, 60_000)
+
   it('DuckDuckGo fallback engine (free; bot-blocks unpredictably, so report-only)', async () => {
     try {
       const hits = await ddgSearch('iPhone 17 price India', { count: 5, recency: 'month', region: 'in' })
@@ -75,7 +88,7 @@ describe.skipIf(!LIVE)('LIVE tools', () => {
     const hits = await sonarSearch(ctx, 'iPhone 17 price India', { count: 5, recency: 'any', region: 'in' })
     log('sonar', `${hits.map((h) => `${h.title} | ${h.url} | ${h.snippet.slice(0, 120)}`).join('\n')}\ncharges=${JSON.stringify(ctx.charges)}`)
     expect(hits.length).toBeGreaterThan(2)
-    expect(hits[0]?.snippet.length).toBeGreaterThan(20)
+    expect(hits.some((h) => h.snippet.length > 20)).toBe(true)
   }, 60_000)
 
   it('web_fetch — a news article, with a question', async () => {

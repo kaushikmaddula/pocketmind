@@ -5,6 +5,16 @@ import { usageCost } from '../../src/tools/util/openrouter'
 import { toBase64 } from '../../src/tools/util/text'
 import { fakeCtx, fakeFetch, sqliteDb } from './helpers'
 
+vi.mock('../../src/core/api', async (orig) => ({
+  ...(await orig<typeof import('../../src/core/api')>()),
+  getAttachment: () => undefined,
+  // core's saveAttachment = files.put + an attachments row; the row isn't needed here
+  saveAttachment: async (ctx: { files: { put: (b: ArrayBuffer, m: { mime: string; name: string }) => Promise<{ id: string; size: number }> } }, bytes: Uint8Array, mime: string, name: string) => {
+    const { id, size } = await ctx.files.put(bytes.slice().buffer as ArrayBuffer, { mime, name })
+    return { id, kind: 'image', name, mime, size, url: `/v1/attachments/${id}` }
+  },
+}))
+
 afterEach(() => vi.unstubAllGlobals())
 
 const ARCHITECTURE_NAMES = [

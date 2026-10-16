@@ -4,7 +4,7 @@
  * `image` events and message images.
  */
 import type { Tool, ToolContext } from '../contracts'
-import { getAttachment } from '../core/api'
+import { getAttachment, saveAttachment } from '../core/api'
 import { attachmentBytes } from './util/attachments'
 import { openRouterChat } from './util/openrouter'
 import { oneLine, parseDataUrl, str, toBase64 } from './util/text'
@@ -134,10 +134,8 @@ export const generateImage: Tool = {
       }
       if (!bytes) continue
       const ext = mime.includes('jpeg') ? 'jpg' : mime.includes('webp') ? 'webp' : 'png'
-      const stored = await ctx.files.put(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, {
-        mime,
-        name: `${slug(prompt)}${urls.length > 1 ? `-${i + 1}` : ''}.${ext}`,
-      })
+      // an attachment (not a bare file) so core can emit it as an `image` event and the app can GET /v1/attachments/:id
+      const stored = await saveAttachment(ctx, bytes, mime, `${slug(prompt)}${urls.length > 1 ? `-${i + 1}` : ''}.${ext}`)
       imageIds.push(stored.id)
     }
     const note = oneLine(msg?.content ?? '', 300)

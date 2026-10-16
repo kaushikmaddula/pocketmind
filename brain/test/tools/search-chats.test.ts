@@ -40,6 +40,14 @@ describe('search_chats', () => {
     expect((await searchChats.run({ query: 'zebra' }, fakeCtx())).content).toMatch(/No past chats/)
   })
 
+  it('keeps at most two hits per conversation', async () => {
+    const before = corpus.length
+    for (let i = 0; i < 4; i++) corpus.push({ conversationId: 'c9', messageId: `x${i}`, title: 'Car app pricing again', snippet: `car app pricing note ${i}`, score: 1, createdAt: 1 })
+    const res = await searchChats.run({ query: 'car app pricing' }, fakeCtx())
+    expect(res.content.match(/conversationId=c9/g)?.length).toBe(2)
+    corpus.splice(before)
+  })
+
   it('is unavailable in incognito', () => {
     expect(searchChats.available?.(fakeCtx({ incognito: true }))).toBe(false)
     expect(searchChats.available?.(fakeCtx())).toBe(true)
