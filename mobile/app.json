@@ -36,11 +36,53 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "./plugins/with-pocketmind-native",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      [
+        "expo-quick-actions",
+        {
+          "iosActions": [
+            {
+              "id": "new_chat",
+              "title": "New chat",
+              "icon": "symbol:square.and.pencil",
+              "params": { "link": "pocketmind://chat/new" }
+            },
+            {
+              "id": "ask_camera",
+              "title": "Ask with camera",
+              "icon": "symbol:camera",
+              "params": { "link": "pocketmind://camera" }
+            },
+            {
+              "id": "research",
+              "title": "Research",
+              "icon": "symbol:doc.text.magnifyingglass",
+              "params": { "link": "pocketmind://research/new" }
+            },
+            {
+              "id": "approvals",
+              "title": "Approvals",
+              "icon": "symbol:checkmark.shield",
+              "params": { "link": "pocketmind://inbox" }
+            }
+          ]
+        }
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": true,
+      "inlineModules": {
+        "watchedDirectories": ["modules/ios-app"]
+      }
     },
     "owner": "kaushik1004"
   }
