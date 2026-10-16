@@ -31,6 +31,22 @@ export interface ResearchOutcome {
   steps: number
   questions: string[]
   issues: string[]
+  /** what each researcher found (the evidence the writer used) */
+  findings: { question: string; text: string }[]
+}
+
+/**
+ * The evidence behind a research answer as tool messages, so anything that later checks the answer from the
+ * transcript (the harness verifier) sees the findings and sources instead of an unsupported essay.
+ */
+export function evidenceTranscript(out: Pick<ResearchOutcome, 'findings' | 'citations'>): ChatMessage[] {
+  const calls = out.findings.map((f, i) => ({ id: `research_${i + 1}`, type: 'function' as const, function: { name: 'researcher', arguments: JSON.stringify({ question: f.question }) } }))
+  const sourceList = out.citations.map((c, i) => `[${i + 1}] ${c.title ? `${c.title} — ` : ''}${c.url}${c.snippet ? `\n    ${clip(c.snippet, 200)}` : ''}`).join('\n')
+  return [
+    { role: 'assistant', content: null, tool_calls: [...calls, { id: 'research_sources', type: 'function', function: { name: 'sources', arguments: '{}' } }] },
+    ...out.findings.map((f, i): ChatMessage => ({ role: 'tool', tool_call_id: `research_${i + 1}`, content: clip(f.text, 3000) })),
+    { role: 'tool', tool_call_id: 'research_sources', content: sourceList || '(no sources)' },
+  ]
 }
 
 const DEPTH: Record<ResearchDepth, { agents: number; steps: number; budget: number }> = {
@@ -82,7 +98,7 @@ export async function planResearch(ctx: RunContext, question: string, n: number,
       content: [
         'You plan web research. Split the question into independent sub-questions that parallel researchers can each answer with a few searches.',
         `Return exactly ${n} sub-questions, most important first. Together they must cover everything needed for a complete, decision-ready answer; no overlap.`,
-        'Make each sub-question self-contained and specific (include the product, place, year, currency).',
+        'Make each sub-question self-contained and specific (product, place, currency). Ask for the latest/current information rather than pinning a month or year, and never invent usage figures, budgets or constraints the owner did not give.',
         ownerContext(s, ctx.now()),
       ].join('\n'),
     },
@@ -256,5 +272,6 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
     if (opts.stream) ctx.emit({ type: 'replace', text })
   }
   if (sources.length && opts.stream) ctx.emit({ type: 'citations', citations: sources })
-  return { text, citations: sources, usage, model: finalModel, steps: calls, questions: plan.questions.map((q) => q.question), issues }
+  const findingsOut = results.map((r, i) => ({ question: plan.questions[i]?.question ?? '', text: r.text }))
+  return { text, citations: sources, usage, model: finalModel, steps: calls, questions: plan.questions.map((q) => q.question), issues, findings: findingsOut }
 }

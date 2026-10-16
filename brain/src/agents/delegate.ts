@@ -1,9 +1,9 @@
 /** TurnPlan.delegate handler: a chat turn answered by deep research or by the council. */
 import type { ChatMessage, ContentPart, LoopResult, RunContext, TurnInput, TurnPlan } from '../contracts'
 import { attachmentToContent } from '../core/api'
-import { runCouncil, normalizeCouncil } from './council'
+import { normalizeCouncil, runCouncil, shortModel } from './council'
 import { clip } from './lib/ctx'
-import { runResearch } from './research'
+import { evidenceTranscript, runResearch } from './research'
 
 const HISTORY_TURNS = 16
 
@@ -64,7 +64,13 @@ export async function runDelegated(input: TurnInput, plan: TurnPlan, ctx: RunCon
       model: out.model,
       steps: out.steps,
       finishReason: 'stop',
-      transcript: [...messages, { role: 'assistant', content: out.text }],
+      // member answers as tool messages: the verifier can see what each model said
+      transcript: [
+        ...messages,
+        { role: 'assistant', content: null, tool_calls: out.answers.map((a, i) => ({ id: `council_${i + 1}`, type: 'function' as const, function: { name: 'council_member', arguments: JSON.stringify({ model: a.model }) } })) },
+        ...out.answers.map((a, i): ChatMessage => ({ role: 'tool', tool_call_id: `council_${i + 1}`, content: a.error ? `(${shortModel(a.model)} failed: ${a.error})` : clip(a.text, 3000) })),
+        { role: 'assistant', content: out.text },
+      ],
     }
   }
 
@@ -85,6 +91,6 @@ export async function runDelegated(input: TurnInput, plan: TurnPlan, ctx: RunCon
     model: out.model,
     steps: out.steps,
     finishReason: 'stop',
-    transcript: [...plan.system, { role: 'user', content: input.userText }, { role: 'assistant', content: out.text }],
+    transcript: [...plan.system, { role: 'user', content: input.userText }, ...evidenceTranscript(out), { role: 'assistant', content: out.text }],
   }
 }
