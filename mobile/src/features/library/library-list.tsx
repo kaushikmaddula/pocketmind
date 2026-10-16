@@ -14,13 +14,10 @@ import { toast } from '@/components/toast'
 import { formatBytes, pickFiles } from '@/features/chat/attachments'
 import { openLink } from '@/features/markdown/markdown'
 import { getClient } from '@/state/connection'
+import { isYouTube } from './links'
 import { radius, useTheme } from '@/theme'
 
 const ICON: Record<LibraryItem['kind'], IconName> = { pdf: 'doc.richtext', url: 'link', youtube: 'play.rectangle', note: 'note.text', text: 'doc.plaintext', image: 'photo', file: 'doc' }
-
-export function isYouTube(url: string): boolean {
-  return /^(https?:\/\/)?(www\.|m\.)?(youtube\.com|youtu\.be)\//i.test(url)
-}
 
 /** Library items (optionally for one project): add links, YouTube, notes and files; see processing status. */
 export function LibraryList({ projectId, header }: { projectId?: string; header?: React.ReactNode }) {

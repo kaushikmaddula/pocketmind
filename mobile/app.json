@@ -9,12 +9,17 @@
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#212121",
     "ios": {
-      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.kaushikmaddula.pocketmind",
       "appleTeamId": "873AX79CMH",
       "supportsTablet": false,
       "infoPlist": {
-        "LSApplicationQueriesSchemes": ["shortcuts", "whatsapp", "sms", "tel", "mailto"],
+        "LSApplicationQueriesSchemes": [
+          "shortcuts",
+          "whatsapp",
+          "sms",
+          "tel",
+          "mailto"
+        ],
         "ITSAppUsesNonExemptEncryption": false
       }
     },
@@ -40,7 +45,10 @@
           "backgroundColor": "#ffffff",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76,
-          "dark": { "backgroundColor": "#212121", "image": "./assets/images/splash-icon.png" }
+          "dark": {
+            "backgroundColor": "#212121",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
       ],
       "expo-sqlite",
@@ -49,7 +57,9 @@
       "expo-sharing",
       [
         "expo-local-authentication",
-        { "faceIDPermission": "PocketMind uses Face ID to keep your chats private." }
+        {
+          "faceIDPermission": "PocketMind uses Face ID to keep your chats private."
+        }
       ],
       [
         "expo-calendar",

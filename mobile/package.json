@@ -79,7 +79,7 @@
       "^@shared/(.*)$": "<rootDir>/../shared/$1"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|marked|lowlight|highlight\\.js|devlop|zustand)"
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|react-navigation|@react-navigation/.*|standard-navigation|marked|lowlight|highlight\\.js|devlop|zustand)"
     ]
   },
   "private": true
