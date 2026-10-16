@@ -1,7 +1,10 @@
-/** Chat titles from the first exchange (helper model, else the first words of the message). */
-import * as core from '../core/api'
-import type { Conversation, Id } from '../../../shared/protocol'
-import type { BrainEvent, Db } from '../contracts'
+/**
+ * Chat titles from the first exchange. Core sets a quick title (first words of the question) when the chat starts;
+ * after the first answer the harness replaces it with a specific one, unless the owner renamed the chat.
+ */
+import type { Id } from '../../../shared/protocol'
+import type { BrainEvent } from '../contracts'
+import { listMessages, setConversationTitle } from '../core/api'
 import { helperText, warn, type HarnessCtx } from './helper'
 import { clip } from './text'
 
@@ -32,21 +35,6 @@ export function cleanTitle(raw: string): string | null {
   return title || null
 }
 
-export function fallbackTitle(text: string, max = 40): string | null {
-  const t = text.replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim()
-  if (!t) return null
-  if (t.length <= max) return t
-  const cut = t.slice(0, max)
-  const space = cut.lastIndexOf(' ')
-  return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(TRAILING_PUNCTUATION, '')}…`
-}
-
-const UNTITLED = /^(new chat|untitled|)$/i
-
-export function needsTitle(conversation: Pick<Conversation, 'title'> | undefined): boolean {
-  return !!conversation && UNTITLED.test(conversation.title.trim())
-}
-
 export async function makeTitle(ctx: HarnessCtx, userText: string, reply: string): Promise<string | null> {
   try {
     const raw = await helperText(ctx, {
@@ -57,30 +45,21 @@ export async function makeTitle(ctx: HarnessCtx, userText: string, reply: string
       maxTokens: 300,
       temperature: 0.2,
     })
-    return cleanTitle(raw) ?? fallbackTitle(userText)
+    return cleanTitle(raw)
   } catch (err) {
     warn('title', err)
-    return fallbackTitle(userText)
+    return null
   }
 }
 
-/**
- * core/api has no updateConversation yet (requested). Until it lands, titles are only written when core exposes it;
- * otherwise this is a no-op and core's own titling (if any) applies.
- */
-function conversationUpdater(): ((db: Db, id: Id, patch: Partial<Conversation>) => unknown) | undefined {
-  const update = (core as unknown as Record<string, unknown>).updateConversation
-  return typeof update === 'function' ? (update as (db: Db, id: Id, patch: Partial<Conversation>) => unknown) : undefined
-}
-
-/** afterTurn piece: titles an untitled chat after its first exchange. Never throws. */
+/** afterTurn piece: titles a chat after its first exchange. Never throws. */
 export async function titleIfNeeded(ctx: HarnessCtx & { emit(e: BrainEvent): void }, conversationId: Id, userText: string, reply: string): Promise<string | null> {
   try {
-    const update = conversationUpdater()
-    if (!update || !needsTitle(core.getConversation(ctx.db, conversationId))) return null
+    const userTurns = listMessages(ctx.db, conversationId).filter((m) => m.role === 'user').length
+    if (userTurns !== 1 || !userText.trim()) return null
     const title = await makeTitle(ctx, userText, reply)
-    if (!title) return null
-    update(ctx.db, conversationId, { title })
+    // setConversationTitle refuses when the owner renamed the chat meanwhile
+    if (!title || !setConversationTitle(ctx.db, conversationId, title)) return null
     ctx.emit({ type: 'title', conversationId, title })
     return title
   } catch (err) {

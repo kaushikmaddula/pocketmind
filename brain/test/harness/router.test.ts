@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TurnInput } from '../../src/contracts'
 import { classify, heuristicClassify, isTrivial, mapRoute, parseClassification, trivialRoute, type Classification } from '../../src/harness/router'
-import { DEFAULT_ROUTING } from '../../src/harness/settings'
+import { DEFAULT_ROUTING } from '../../src/core/settings'
 import { fakeRunContext, msg, OTHER_TOOLS, testSettings } from './fakes'
 
 const options = (o: Partial<TurnInput['options']> = {}): TurnInput['options'] => ({ model: 'auto', effort: 'auto', webSearch: 'auto', verify: false, ...o })

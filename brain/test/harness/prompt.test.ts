@@ -25,7 +25,7 @@ import {
   volatileSystemPrompt,
   type PromptInput,
 } from '../../src/harness/prompt'
-import { DEFAULT_ROUTING } from '../../src/harness/settings'
+import { DEFAULT_ROUTING } from '../../src/core/settings'
 import { putInterview, putProfile, putStyle } from '../../src/harness/state'
 import { store } from './core-fake'
 import { fakeEmbed, fakeRunContext, msg, NOW, systemText } from './fakes'

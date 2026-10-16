@@ -2,7 +2,7 @@
  * Calls to the cheap helper model (router, memory, curator, style, titles, compaction) and the critic.
  * Usage is attributed through `feature`; the core ModelClient records it against the budget.
  */
-import type { ChatMessage, Db, JsonSchema, Kv, ModelClient, ModelRequest } from '../contracts'
+import { BrainError, type ChatMessage, type Db, type JsonSchema, type Kv, type ModelClient, type ModelRequest } from '../contracts'
 import type { BrainSettings } from '../../../shared/protocol'
 import { extractJsonObject, stripThinking } from './text'
 
@@ -48,27 +48,53 @@ function request(ctx: HarnessCtx, call: HelperCall): ModelRequest {
   }
 }
 
+/** Thrown (and quietly handled by every caller) when the configured helper/critic model isn't in the catalog. */
+export class HelperUnavailable extends Error {
+  constructor(readonly model: string) {
+    super(`model ${model} is not in the OpenRouter catalog`)
+    this.name = 'HelperUnavailable'
+  }
+}
+
+/**
+ * A helper call to a model the catalog doesn't list would fail anyway (typo in settings, retired model); skipping it
+ * lets every harness feature fall back (keyword routing, no extraction) instead of burning a request. If the catalog
+ * itself can't be read, the call is attempted.
+ */
+async function ensureKnown(ctx: HarnessCtx, model: string): Promise<void> {
+  let known = true
+  try {
+    known = !!(await ctx.models.getModel(model))
+  } catch {
+    known = true
+  }
+  if (!known) throw new HelperUnavailable(model)
+}
+
 /** Plain-text helper call; returns the reply with think tags stripped. Throws on provider errors. */
 export async function helperText(ctx: HarnessCtx, call: HelperCall): Promise<string> {
-  const res = await ctx.models.complete(request(ctx, call))
+  const req = request(ctx, call)
+  await ensureKnown(ctx, req.model)
+  const res = await ctx.models.complete(req)
   return stripThinking(res.text)
 }
 
 /**
- * Structured helper call. Uses the ModelClient's JSON mode with a schema; if the model or provider rejects that,
- * falls back to a plain completion and pulls the JSON object out of the text. Throws when neither yields JSON.
+ * Structured helper call. Uses the ModelClient's JSON mode with a schema (core's client already falls back to
+ * instruction-only JSON and repairs once). Other clients that throw get one plain attempt here.
  */
 export async function helperJson<T extends Record<string, unknown>>(
   ctx: HarnessCtx,
   call: HelperCall & { schemaName: string; schema: JsonSchema },
 ): Promise<T> {
   const req = request(ctx, call)
+  await ensureKnown(ctx, req.model)
   try {
     const value = await ctx.models.json<T>({ ...req, responseSchema: { name: call.schemaName, schema: call.schema } })
     if (value && typeof value === 'object') return value
   } catch (err) {
-    if (isAbort(err)) throw err
-    // fall through to the plain-text attempt
+    // budget, cancellation and provider errors from core are final (core already retried and repaired)
+    if (isAbort(err) || err instanceof BrainError) throw err
   }
   const res = await ctx.models.complete({
     ...req,
@@ -88,6 +114,7 @@ export function isAbort(err: unknown): boolean {
 
 /** Logs a background failure without leaking keys. */
 export function warn(task: string, err: unknown): void {
+  if (err instanceof HelperUnavailable) return // expected when a model id isn't in the catalog; the feature falls back
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
   console.warn(`[harness] ${task} failed: ${msg.replace(/\b(?:sk|pk|rk)-[\w-]{6,}/gi, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')}`)
 }

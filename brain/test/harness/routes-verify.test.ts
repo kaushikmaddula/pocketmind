@@ -222,7 +222,7 @@ describe('verification', () => {
     const res = await verifyDraft(input, plan, draft('**EMI: about ₹20,758/month.** Over 5 years you pay ₹12.45 lakh in total, so ₹2.45 lakh is interest. A 6-year tenure drops the EMI to about ₹18,026.'), ctx)
     expect(res).toEqual({ ok: true, issues: [] })
     const criticCall = ctx.models.calls[0]!
-    expect(criticCall.req.model).toBe('google/gemini-3.8-flash')
+    expect(criticCall.req.model).toBe('openai/gpt-6.1-sol')
     expect(String(criticCall.req.messages[1]?.content)).toContain('EMI = 20758.36')
   })
 

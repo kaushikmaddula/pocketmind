@@ -19,7 +19,7 @@ import type {
   Tool,
 } from '../../src/contracts'
 import { harness } from '../../src/harness'
-import { DEFAULT_ROUTING } from '../../src/harness/settings'
+import { DEFAULT_ROUTING } from '../../src/core/settings'
 
 const param = (v: SqlValue) => (v instanceof ArrayBuffer ? new Uint8Array(v) : v)
 
@@ -158,7 +158,7 @@ export function testSettings(patch: Partial<BrainSettings> = {}): BrainSettings 
     webSearchDefault: 'auto',
     routing: DEFAULT_ROUTING,
     helperModel: 'openai/gpt-6-luna',
-    criticModel: 'google/gemini-3.8-flash',
+    criticModel: 'openai/gpt-6.1-sol',
     budget: { dailyUsd: 5, monthlyUsd: 60, perTaskUsd: 1 },
     briefing: { enabled: false, time: '07:30', sections: [] },
     autoApproveTools: [],
@@ -276,6 +276,8 @@ export function fakeRouteContext(opts: { db?: Db; kv?: (ns: string) => Kv; model
     },
     sse: () => new Response(''),
     waitUntil: () => {},
+    stopRun: () => false,
+    finishRun: () => {},
     timers,
     now: () => NOW,
     timerMap,

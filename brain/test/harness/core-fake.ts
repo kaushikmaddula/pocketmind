@@ -24,6 +24,14 @@ export const api = {
   updateConversation: (_db: Db, cid: Id, patch: Partial<Conversation>) => {
     const c = store.conversations.get(cid)
     if (c) store.conversations.set(cid, { ...c, ...patch })
+    return store.conversations.get(cid)
+  },
+  /** like core: refuses once the owner renamed the chat (marked here with renamed: true) */
+  setConversationTitle: (_db: Db, cid: Id, title: string) => {
+    const c = store.conversations.get(cid) as (Conversation & { renamed?: boolean }) | undefined
+    if (!c || c.renamed) return false
+    store.conversations.set(cid, { ...c, title })
+    return true
   },
   appendMessage: (_db: Db, m: Omit<Message, 'id' | 'createdAt'> & { id?: Id; createdAt?: number }): Message => {
     const full: Message = { ...m, id: m.id ?? id('m'), createdAt: m.createdAt ?? Date.now() }

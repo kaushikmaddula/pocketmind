@@ -27,7 +27,7 @@ import { selectMemories } from '../brain/src/harness/memory/retrieve'
 import { normalizeVector, type StoredMemory } from '../brain/src/harness/memory/store'
 import { buildSystemMessages } from '../brain/src/harness/prompt'
 import { classify, mapRoute } from '../brain/src/harness/router'
-import { DEFAULT_ROUTING } from '../brain/src/harness/settings'
+import { DEFAULT_ROUTING } from '../brain/src/core/settings'
 import { extractJsonObject } from '../brain/src/harness/text'
 import type { HarnessCtx } from '../brain/src/harness/helper'
 import { openRouterKey } from './lib/key'
@@ -129,7 +129,7 @@ async function v2Messages(q: Question, fx: Awaited<ReturnType<typeof loadFixture
     webSearchDefault: 'auto' as const,
     routing: DEFAULT_ROUTING,
     helperModel: 'openai/gpt-6-luna',
-    criticModel: 'google/gemini-3.8-flash',
+    criticModel: 'openai/gpt-6.1-sol',
     budget: { dailyUsd: 5, monthlyUsd: 60, perTaskUsd: 1 },
     briefing: { enabled: false, time: '07:30', sections: [] },
     autoApproveTools: [],

@@ -97,7 +97,7 @@ export async function planTurn(input: Input, ctx: RunContext): Promise<TurnPlan>
     profile: getProfile(ctx),
     style: getStyle(ctx),
     memories,
-    ...(input.summary ? { summary: input.summary } : {}),
+    // input.summary is not repeated here: core appends it as its own system message after plan.system
     ...(input.instructions ? { instructions: input.instructions } : {}),
     ...(input.assistant ? { assistant: input.assistant } : {}),
     ...(input.project ? { project: input.project } : {}),

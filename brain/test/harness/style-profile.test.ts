@@ -11,7 +11,7 @@ import { buildCompactionInput, cleanSummary, summarize } from '../../src/harness
 import { applyProfileUpdate, profileSections, staticFirstQuestion, updateSection, validateProfileMarkdown } from '../../src/harness/profile'
 import { getProfile, getStyle, putProfile, putStyle } from '../../src/harness/state'
 import { learnStyle, recentFeedback, refreshStyle, sanitizeCard } from '../../src/harness/style'
-import { cleanTitle, fallbackTitle, titleIfNeeded } from '../../src/harness/title'
+import { cleanTitle, titleIfNeeded } from '../../src/harness/title'
 import { store } from './core-fake'
 import { fakeRouteContext, fakeRunContext, msg, NOW } from './fakes'
 
@@ -153,16 +153,27 @@ describe('titles', () => {
   it('cleans helper titles', () => {
     expect(cleanTitle('Title: "Best laptop under ₹1 lakh for Xcode work!"')).toBe('Best laptop under ₹1 lakh for')
     expect(cleanTitle('**Durable Object reset bug** 🐛')).toBe('Durable Object reset bug')
-    expect(fallbackTitle('how do I make my worker keep state between requests in cloudflare')).toBe('how do I make my worker keep state…')
+    expect(cleanTitle('\n\n')).toBeNull()
   })
-  it('titles an untitled chat once and emits a title event', async () => {
+  it('titles a chat after its first exchange only, and emits a title event', async () => {
     const ctx = fakeRunContext()
-    store.conversations.set('conv1', { id: 'conv1', title: 'New chat', createdAt: 0, updatedAt: 0 })
+    store.conversations.set('conv1', { id: 'conv1', title: 'which laptop for xcode', createdAt: 0, updatedAt: 0 })
+    store.messages.set('u1', msg('user', 'which laptop for xcode', { id: 'u1' }))
     ctx.models.textReplies.title = 'Laptop for Xcode under ₹1 lakh'
     expect(await titleIfNeeded(ctx, 'conv1', 'which laptop for xcode', 'Get the M4 Air')).toBe('Laptop for Xcode under ₹1 lakh')
     expect(store.conversations.get('conv1')?.title).toBe('Laptop for Xcode under ₹1 lakh')
     expect(ctx.events).toContainEqual({ type: 'title', conversationId: 'conv1', title: 'Laptop for Xcode under ₹1 lakh' })
+    store.messages.set('u2', msg('user', 'next question', { id: 'u2' }))
     expect(await titleIfNeeded(ctx, 'conv1', 'next question', 'answer')).toBeNull()
+  })
+  it('never overwrites a title the owner set', async () => {
+    const ctx = fakeRunContext()
+    store.conversations.set('conv1', { id: 'conv1', title: 'My laptop hunt', createdAt: 0, updatedAt: 0, renamed: true } as never)
+    store.messages.set('u1', msg('user', 'which laptop', { id: 'u1' }))
+    ctx.models.textReplies.title = 'Laptop pick'
+    expect(await titleIfNeeded(ctx, 'conv1', 'which laptop', 'M4 Air')).toBeNull()
+    expect(store.conversations.get('conv1')?.title).toBe('My laptop hunt')
+    expect(ctx.events.some((e) => e.type === 'title')).toBe(false)
   })
 })
 
