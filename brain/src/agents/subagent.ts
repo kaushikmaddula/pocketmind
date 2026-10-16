@@ -1,0 +1,99 @@
+/**
+ * Subagents: one role preset + task → a silent runAgentLoop with its own model, tools, step budget and dollar cap.
+ * Nested tool steps hang under the agent's step so the owner sees a tree ("Researcher → Searching…").
+ */
+import { BrainError, type AgentResult, type AgentSpec, type LoopResult, type RunContext } from '../contracts'
+import { runAgentLoop } from '../core/api'
+import { getAssistant } from './assistants'
+import { CostMeter, clip, errorMessage, isAbort, meteredModels, withOverrides } from './lib/ctx'
+import { ORCHESTRATION_TOOLS, ROLES, modelForRole, resolveTools, systemPromptFor } from './roles'
+
+export interface RunAgentOptions {
+  /** stream the agent's text to the run (background agent tasks); subagents inside a turn stay silent */
+  stream?: boolean
+  /** allow orchestration tools (spawn_agents, deep_research) — only for top-level agent tasks */
+  allowOrchestration?: boolean
+  /** step title override */
+  title?: string
+}
+
+export interface AgentRunResult extends AgentResult {
+  loop?: LoopResult
+  stopped?: 'budget' | 'error'
+}
+
+export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentOptions = {}): Promise<AgentRunResult> {
+  const preset = ROLES[spec.role] ?? ROLES.custom
+  const settings = ctx.settings()
+  const assistant = spec.assistantId ? getAssistant(ctx.db, spec.assistantId) : undefined
+  const model =
+    spec.model && spec.model !== 'auto'
+      ? spec.model
+      : assistant && assistant.model && assistant.model !== 'auto'
+        ? assistant.model
+        : modelForRole(spec.role, settings)
+
+  const toolNames = spec.tools ?? (assistant && assistant.tools.length ? assistant.tools : preset.tools)
+  const tools = resolveTools(ctx.tools(), toolNames).filter((t) => opts.allowOrchestration || !ORCHESTRATION_TOOLS.has(t.name))
+  const wantsWeb = preset.web || toolNames.includes('web_search')
+  const hasSearch = tools.some((t) => t.name === 'web_search')
+
+  const perTask = settings.budget?.perTaskUsd
+  const cap = Math.min(spec.budgetUsd ?? preset.budgetUsd, perTask && perTask > 0 ? perTask : Number.POSITIVE_INFINITY)
+  const maxSteps = Math.max(1, Math.min(spec.maxSteps ?? preset.maxSteps, 30))
+
+  const label = assistant ? `${assistant.emoji} ${assistant.name}` : preset.label
+  const step = ctx.step('agent', opts.title ?? `${label}: ${clip(spec.task.replace(/\s+/g, ' '), 80)}`, {
+    name: spec.role,
+    parentId: spec.parentStepId,
+    model,
+  })
+
+  const stop = new AbortController()
+  const meter = new CostMeter(cap, () => stop.abort(new BrainError('budget_exceeded', 'subagent budget reached')))
+  const signal = AbortSignal.any([ctx.signal, stop.signal])
+  const child = withOverrides(ctx, { models: meteredModels(ctx.models, meter), signal })
+
+  const system = systemPromptFor(spec.role, settings, ctx.now(), assistant?.instructions)
+  const user = spec.context ? `${spec.task}\n\n# Context\n${spec.context}` : spec.task
+
+  const base: Omit<AgentRunResult, 'text' | 'costUsd' | 'citations' | 'artifacts'> = { role: spec.role, model, stepId: step.id }
+  try {
+    const loop = await runAgentLoop(child, {
+      model,
+      messages: [
+        { role: 'system', content: system },
+        { role: 'user', content: user },
+      ],
+      tools,
+      maxSteps,
+      feature: `agent:${spec.role}`,
+      streamToOwner: !!opts.stream,
+      parentStepId: step.id,
+      // no search tool registered (tools module missing) → let OpenRouter's web plugin ground the answer
+      plugins: wantsWeb && !hasSearch ? [{ id: 'web', max_results: 5 }] : undefined,
+      maxTokens: 4000,
+    })
+    const costUsd = Math.max(meter.spent, loop.usage?.costUsd ?? 0)
+    step.update({ costUsd, model: loop.model || model })
+    step.done(clip(loop.text, 400))
+    return { ...base, model: loop.model || model, text: loop.text, citations: loop.citations ?? [], artifacts: loop.artifacts ?? [], costUsd, loop }
+  } catch (err) {
+    if (ctx.signal.aborted) {
+      step.fail('Stopped')
+      throw err
+    }
+    const budget = meter.exceeded || (err instanceof BrainError && err.code === 'budget_exceeded') || (isAbort(err) && stop.signal.aborted)
+    const message = budget ? `Stopped at its $${cap.toFixed(2)} budget` : errorMessage(err)
+    step.update({ costUsd: meter.spent })
+    step.fail(message)
+    return {
+      ...base,
+      text: budget ? `(${preset.label} stopped: budget reached before finishing.)` : `(${preset.label} failed: ${message})`,
+      citations: [],
+      artifacts: [],
+      costUsd: meter.spent,
+      stopped: budget ? 'budget' : 'error',
+    }
+  }
+}

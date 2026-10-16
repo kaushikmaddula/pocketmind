@@ -1,0 +1,262 @@
+/**
+ * Deep research: planner → 3–8 parallel researchers → writer (streamed, cited) → critic.
+ * Used both inside a chat turn (TurnPlan.delegate = 'research') and as a background task (POST /v1/tasks).
+ */
+import type { Citation } from '../../../shared/protocol'
+import type { Id } from '../../../shared/protocol'
+import type { ChatMessage, RunContext, Usage } from '../contracts'
+import { addUsage, charge, clip, emptyUsage, errorMessage, mapLimit } from './lib/ctx'
+import { modelForRole, ownerContext } from './roles'
+import { runAgent, type AgentRunResult } from './subagent'
+
+export type ResearchDepth = 'quick' | 'standard' | 'deep'
+
+export interface ResearchOptions {
+  question: string
+  depth?: ResearchDepth
+  /** recent conversation, so follow-ups ("and in Bangalore?") make sense */
+  conversation?: string
+  /** harness system messages (profile, memories, style) for the writer */
+  system?: ChatMessage[]
+  /** emit writer text as `text` events (chat turn / task stream) */
+  stream: boolean
+  parentStepId?: Id
+}
+
+export interface ResearchOutcome {
+  text: string
+  citations: Citation[]
+  usage: Usage
+  model: string
+  steps: number
+  questions: string[]
+  issues: string[]
+}
+
+const DEPTH: Record<ResearchDepth, { agents: number; steps: number; budget: number }> = {
+  quick: { agents: 3, steps: 4, budget: 0.04 },
+  standard: { agents: 5, steps: 6, budget: 0.08 },
+  deep: { agents: 8, steps: 8, budget: 0.12 },
+}
+
+interface Plan {
+  questions: { question: string; why?: string }[]
+  answerShape?: string
+}
+
+const PLAN_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['questions', 'answerShape'],
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['question', 'why'],
+        properties: { question: { type: 'string' }, why: { type: 'string' } },
+      },
+    },
+    answerShape: { type: 'string', description: 'what the final answer should look like (table, ranked list, steps…)' },
+  },
+}
+
+const CRITIC_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['ok', 'issues', 'revised'],
+  properties: {
+    ok: { type: 'boolean' },
+    issues: { type: 'array', items: { type: 'string' } },
+    revised: { type: 'string', description: 'full corrected answer when there are material issues, else empty' },
+  },
+}
+
+export async function planResearch(ctx: RunContext, question: string, n: number, conversation?: string): Promise<{ plan: Plan; usage: Usage }> {
+  const s = ctx.settings()
+  const model = modelForRole('planner', s)
+  const messages: ChatMessage[] = [
+    {
+      role: 'system',
+      content: [
+        'You plan web research. Split the question into independent sub-questions that parallel researchers can each answer with a few searches.',
+        `Return exactly ${n} sub-questions, most important first. Together they must cover everything needed for a complete, decision-ready answer; no overlap.`,
+        'Make each sub-question self-contained and specific (include the product, place, year, currency).',
+        ownerContext(s, ctx.now()),
+      ].join('\n'),
+    },
+    { role: 'user', content: conversation ? `Conversation so far:\n${conversation}\n\nQuestion: ${question}` : question },
+  ]
+  try {
+    const plan = await ctx.models.json<Plan>({
+      model,
+      messages,
+      feature: 'research',
+      maxTokens: 1200,
+      responseSchema: { name: 'research_plan', schema: PLAN_SCHEMA },
+      signal: ctx.signal,
+    })
+    const questions = (plan.questions ?? []).filter((q) => q && typeof q.question === 'string' && q.question.trim()).slice(0, n)
+    if (questions.length) return { plan: { questions, answerShape: plan.answerShape }, usage: emptyUsage() }
+  } catch (err) {
+    if (ctx.signal.aborted) throw err
+    console.warn('research planner failed, falling back', errorMessage(err))
+  }
+  return { plan: { questions: [{ question }] }, usage: emptyUsage() }
+}
+
+/** Numbers sources across all researchers (deduped by URL) so the writer can cite [n]. */
+export function numberSources(results: AgentRunResult[]): { sources: Citation[]; byUrl: Map<string, number> } {
+  const byUrl = new Map<string, number>()
+  const sources: Citation[] = []
+  const add = (c: Citation) => {
+    const url = c.url?.trim()
+    if (!url || !/^https?:\/\//i.test(url)) return
+    const key = url.replace(/#.*$/, '').replace(/\/$/, '')
+    if (byUrl.has(key)) return
+    sources.push({ url, title: c.title, snippet: c.snippet })
+    byUrl.set(key, sources.length)
+  }
+  for (const r of results) {
+    for (const c of r.citations) add(c)
+    // researchers also write URLs inline; pick those up so nothing they used goes uncited
+    for (const m of r.text.matchAll(/https?:\/\/[^\s)\]>"']+/g)) add({ url: m[0].replace(/[.,;:]+$/, '') })
+  }
+  return { sources, byUrl }
+}
+
+export function writerPrompt(question: string, findings: string, sources: Citation[], answerShape?: string): string {
+  const list = sources.map((s, i) => `[${i + 1}] ${s.title ? `${s.title} — ` : ''}${s.url}`).join('\n')
+  return [
+    `# Question\n${question}`,
+    answerShape ? `# Shape of the answer\n${answerShape}` : '',
+    `# Findings from the researchers\n${findings}`,
+    `# Sources (cite as [n])\n${list || '(none — say that nothing could be verified online)'}`,
+    '# Write the final answer now',
+    'Lead with the direct answer. Cite every factual claim with [n]. Mention real disagreements and gaps. End with a "Sources" list of the [n] you cited (title + URL).',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+}
+
+export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promise<ResearchOutcome> {
+  const s = ctx.settings()
+  const depth = DEPTH[opts.depth ?? 'standard']
+  let usage = emptyUsage()
+  let calls = 0
+
+  // 1. plan
+  const planStep = ctx.step('plan', 'Planning the research', { parentId: opts.parentStepId, model: modelForRole('planner', s) })
+  const { plan } = await planResearch(ctx, opts.question, depth.agents, opts.conversation)
+  calls++
+  planStep.done(plan.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n'))
+
+  // 2. researchers in parallel (capped so we don't open 8 OpenRouter streams at once from one DO)
+  const group = ctx.step('agent', `Researching ${plan.questions.length} angles in parallel`, { name: 'research', parentId: opts.parentStepId })
+  const settled = await mapLimit(plan.questions, 4, (q) =>
+    runAgent(
+      {
+        role: 'researcher',
+        task: q.question,
+        context: `Overall question from the owner: ${opts.question}${q.why ? `\nWhy this angle matters: ${q.why}` : ''}`,
+        maxSteps: depth.steps,
+        budgetUsd: depth.budget,
+        parentStepId: group.id,
+      },
+      ctx,
+    ),
+  )
+  if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('cancelled')
+  const results = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+  const researchCost = results.reduce((sum, r) => sum + r.costUsd, 0)
+  usage = addUsage(usage, { inputTokens: 0, outputTokens: 0, costUsd: researchCost })
+  calls += results.reduce((n, r) => n + (r.loop?.steps ?? 1), 0)
+  const okCount = results.filter((r) => !r.stopped).length
+  group.update({ costUsd: researchCost })
+  if (!okCount) group.fail('No researcher finished')
+  else group.done(`${okCount}/${plan.questions.length} finished`)
+
+  const { sources } = numberSources(results)
+  const findings = results
+    .map((r, i) => `## Angle ${i + 1}: ${plan.questions[i]?.question ?? ''}\n${clip(r.text, 6000)}`)
+    .join('\n\n')
+
+  // 3. writer, streamed
+  const writerModel = modelForRole('writer', s)
+  const writeStep = ctx.step('agent', 'Writing the cited answer', { name: 'writer', parentId: opts.parentStepId, model: writerModel })
+  const messages: ChatMessage[] = [
+    ...(opts.system ?? []),
+    {
+      role: 'system',
+      content:
+        'You are the writer of a research report. Use only the findings provided. Be direct and specific, cite with [n], and keep it as short as the question allows.',
+    },
+    { role: 'user', content: writerPrompt(opts.question, findings, sources, plan.answerShape) },
+  ]
+  let text = ''
+  let writerUsage: Usage | undefined
+  let finalModel = writerModel
+  for await (const chunk of ctx.models.stream({ model: writerModel, messages, feature: 'research', maxTokens: 6000, signal: ctx.signal })) {
+    if (chunk.type === 'text') {
+      text += chunk.delta
+      if (opts.stream) ctx.emit({ type: 'text', delta: chunk.delta })
+    } else if (chunk.type === 'usage') {
+      writerUsage = chunk.usage
+      finalModel = chunk.model || writerModel
+    }
+  }
+  calls++
+  if (writerUsage) {
+    usage = addUsage(usage, writerUsage)
+    charge(ctx, 'research', { model: finalModel, usage: writerUsage })
+  }
+  writeStep.update({ costUsd: writerUsage?.costUsd })
+  writeStep.done(`${text.length.toLocaleString('en-IN')} characters, ${sources.length} sources`)
+
+  // 4. critic
+  const issues: string[] = []
+  if (text.trim()) {
+    const criticModel = modelForRole('critic', s)
+    const check = ctx.step('check', 'Checking the answer against the sources', { parentId: opts.parentStepId, model: criticModel })
+    try {
+      const verdict = await ctx.models.json<{ ok: boolean; issues: string[]; revised?: string }>({
+        model: criticModel,
+        feature: 'critic',
+        maxTokens: 6000,
+        signal: ctx.signal,
+        responseSchema: { name: 'research_check', schema: CRITIC_SCHEMA },
+        messages: [
+          {
+            role: 'system',
+            content: [
+              'You verify a research answer before the owner sees it.',
+              'Check: every claim is supported by the findings; [n] citations point at sources that support them; numbers/units/dates are right; every part of the question is answered.',
+              'ok=true when there are no material problems (style nits do not count). When ok=false, list the issues and give the full corrected answer in "revised" (same format, same citations).',
+            ].join('\n'),
+          },
+          { role: 'user', content: `${writerPrompt(opts.question, findings, sources)}\n\n# Answer to check\n${text}` },
+        ],
+      })
+      calls++
+      issues.push(...(verdict.issues ?? []).filter(Boolean))
+      if (!verdict.ok && verdict.revised && verdict.revised.trim().length > text.length * 0.5) {
+        text = verdict.revised
+        if (opts.stream) ctx.emit({ type: 'replace', text })
+        check.done(`Fixed ${issues.length} issue(s):\n${issues.map((i) => `- ${i}`).join('\n')}`)
+      } else {
+        check.done(issues.length && !verdict.ok ? issues.map((i) => `- ${i}`).join('\n') : 'No material issues')
+      }
+    } catch (err) {
+      if (ctx.signal.aborted) throw err
+      check.fail(`Check skipped: ${errorMessage(err)}`)
+    }
+  }
+
+  if (!text.trim()) {
+    text = results.length ? results.map((r) => r.text).join('\n\n') : 'Research failed: no researcher returned findings.'
+    if (opts.stream) ctx.emit({ type: 'replace', text })
+  }
+  if (sources.length && opts.stream) ctx.emit({ type: 'citations', citations: sources })
+  return { text, citations: sources, usage, model: finalModel, steps: calls, questions: plan.questions.map((q) => q.question), issues }
+}

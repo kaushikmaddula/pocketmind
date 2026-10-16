@@ -1,17 +1,33 @@
-/** STUB (brain-agents agent replaces this). */
-import { BrainError, type AgentsModule } from '../contracts'
+/**
+ * Agents module: subagents, deep research, council, background tasks, schedules (prompt/watch/briefing/review),
+ * phone device actions, and assistants/projects CRUD.
+ */
+import type { AgentsModule } from '../contracts'
+import { ASSISTANT_MIGRATIONS, assistantRoutes, onImportAssistants } from './assistants'
+import { BRIEFING_MIGRATIONS, DEFAULT_SECTIONS, briefingReadRoutes } from './briefing'
+import { runDelegated } from './delegate'
+import { deviceTools } from './device'
+import { SCHEDULE_MIGRATIONS, onScheduleTimer, scheduleRoutes } from './schedules'
+import { runAgent } from './subagent'
+import { TASK_MIGRATIONS, taskRoutes } from './tasks'
+import { agentTools } from './tools'
+
+const staticTools = [...agentTools(), ...deviceTools()]
 
 export const agents: AgentsModule = {
   name: 'agents',
-  migrations: [],
-  routes: [],
-  tools: () => [],
+  migrations: [...ASSISTANT_MIGRATIONS, ...TASK_MIGRATIONS, ...SCHEDULE_MIGRATIONS, ...BRIEFING_MIGRATIONS],
+  routes: [...assistantRoutes, ...taskRoutes, ...scheduleRoutes, ...briefingReadRoutes],
+  tools: () => staticTools,
+  onTimer: onScheduleTimer,
+  onImport: onImportAssistants,
+  defaultSettings: {
+    briefing: { enabled: false, time: '07:30', sections: DEFAULT_SECTIONS },
+  },
   hooks: {
-    async runAgent() {
-      throw new BrainError('internal', 'subagents not implemented yet')
-    },
-    async runDelegated() {
-      throw new BrainError('internal', 'delegation not implemented yet')
-    },
+    runAgent: (spec, ctx) => runAgent(spec, ctx),
+    runDelegated,
   },
 }
+
+export { getAssistant, getProject, listAssistants, listProjects } from './assistants'
