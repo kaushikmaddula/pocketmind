@@ -150,7 +150,10 @@ async function compact(
   let summary = idx >= 0 ? saved.summary : undefined
   const size = recent.reduce((n, m) => n + estimateTokens(m.text), 0) + estimateTokens(summary ?? '')
   if (size <= COMPACT_AT_TOKENS || recent.length <= KEEP_RECENT) return { history: recent, summary }
-  const older = recent.slice(0, recent.length - KEEP_RECENT)
+  let cut = recent.length - KEEP_RECENT
+  // Keep the window starting on a user turn (some providers reject a leading assistant message).
+  while (cut < recent.length - 1 && recent[cut]!.role === 'assistant') cut++
+  const older = recent.slice(0, cut)
   const step = ctx.step('think', 'Summarizing earlier messages to keep the chat fast')
   try {
     const input: Message[] = summary
