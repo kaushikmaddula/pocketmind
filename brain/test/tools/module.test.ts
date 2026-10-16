@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ALL_TOOLS, tools } from '../../src/tools'
 import { generateImage } from '../../src/tools/generate-image'
+import { usageCost } from '../../src/tools/util/openrouter'
 import { toBase64 } from '../../src/tools/util/text'
 import { fakeCtx, fakeFetch, sqliteDb } from './helpers'
 
@@ -38,6 +39,14 @@ describe('tools module', () => {
 
   it('owns only /v1/library and /v1/artifacts routes', () => {
     for (const r of tools.routes) expect(r.path).toMatch(/^\/v1\/(library|artifacts)/)
+  })
+})
+
+describe('usageCost', () => {
+  it('adds upstream cost for BYOK calls (OpenRouter reports cost 0 there)', () => {
+    expect(usageCost({ cost: 0, is_byok: true, cost_details: { upstream_inference_cost: 0.0391 } })).toBeCloseTo(0.0391)
+    expect(usageCost({ cost: 0.007, is_byok: true, cost_details: { upstream_inference_cost: 0.000128 } })).toBeCloseTo(0.007128)
+    expect(usageCost({ cost: 0.002, cost_details: { upstream_inference_cost: 0.002 } })).toBe(0.002)
   })
 })
 

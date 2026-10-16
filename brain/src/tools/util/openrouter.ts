@@ -18,8 +18,24 @@ export interface OpenRouterResponse {
       images?: { type: string; image_url?: { url: string } }[]
     }
   }[]
-  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number; completion_tokens_details?: { reasoning_tokens?: number } }
+  usage?: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    cost?: number
+    is_byok?: boolean
+    cost_details?: { upstream_inference_cost?: number }
+    completion_tokens_details?: { reasoning_tokens?: number }
+  }
   error?: { message?: string; code?: number | string }
+}
+
+/**
+ * Real spend of a call. With BYOK provider keys (this account has them for Google), OpenRouter reports `cost: 0`
+ * (or only its fee / the plugin cost) and the provider bills separately — the model cost is in
+ * cost_details.upstream_inference_cost, so add it or the budget undercounts.
+ */
+export function usageCost(u: NonNullable<OpenRouterResponse['usage']>): number {
+  return (u.cost ?? 0) + (u.is_byok ? (u.cost_details?.upstream_inference_cost ?? 0) : 0)
 }
 
 export async function openRouterChat(
@@ -60,7 +76,7 @@ export async function openRouterChat(
       inputTokens: json.usage.prompt_tokens ?? 0,
       outputTokens: json.usage.completion_tokens ?? 0,
       reasoningTokens: json.usage.completion_tokens_details?.reasoning_tokens,
-      costUsd: json.usage.cost ?? 0,
+      costUsd: usageCost(json.usage),
     }
     ctx.chargeUsage(feature, json.model ?? String(body.model), usage)
   }

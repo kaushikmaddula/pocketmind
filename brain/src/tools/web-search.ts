@@ -1,12 +1,14 @@
 /**
- * web_search. Primary: OpenRouter's web plugin with the Exa engine, called with max_tokens=1 so we pay only for the
- * search (~$0.007 for 5 results) and read the raw results (title, URL, published date, page text) from the
- * annotations. Fallback (and supplement when filters leave too few results): DuckDuckGo's HTML endpoint, free and
- * keyless, which also supports region, recency and site: natively.
+ * web_search, three engines in order (each only runs when the previous ones left fewer than 3 usable results):
+ * 1. Exa via OpenRouter's web plugin, called with max_tokens=1 so we pay only for the search (~$0.007 for 5
+ *    results) and read the raw results (title, URL, published date, page text) from the annotations.
+ * 2. DuckDuckGo's HTML endpoint: free and keyless, native region/recency/site support — but it bot-blocks (HTTP 202)
+ *    unpredictably, so it can't be the only fallback.
+ * 3. Perplexity Sonar via OpenRouter: an independent index with India location bias; it writes the result list
+ *    itself (~$0.006 a search).
  */
 import { BrainError, type Tool, type ToolContext } from '../contracts'
 import type { Citation } from '../../../shared/protocol'
-import { BROWSER_UA } from './util/net'
 import { openRouterChat } from './util/openrouter'
 import { clip, domainOf, int, oneLine, selectRelevant, str } from './util/text'
 
@@ -20,8 +22,10 @@ export interface SearchHit {
   url: string
   snippet: string
   published?: string
-  engine: 'exa' | 'duckduckgo'
+  engine: 'exa' | 'duckduckgo' | 'sonar'
 }
+
+export const SONAR_MODEL = 'perplexity/sonar'
 
 export interface SearchOptions {
   count: number
@@ -88,6 +92,8 @@ export async function exaSearch(ctx: Pick<ToolContext, 'env' | 'signal' | 'charg
     'web_search',
     {
       model: SEARCH_CARRIER_MODEL,
+      // OpenRouter falls through to the next carrier if the first provider is down; the search is the same
+      models: [SEARCH_CARRIER_MODEL, 'openai/gpt-4.1-nano'],
       plugins: [{ id: 'web', engine: 'exa', max_results: Math.min(10, opts.count + (opts.site || opts.recency !== 'any' ? 3 : 0)) }],
       messages: [{ role: 'user', content: q }],
       max_tokens: 1,
@@ -107,6 +113,8 @@ export async function exaSearch(ctx: Pick<ToolContext, 'env' | 'signal' | 'charg
   }
   return hits
 }
+
+const DDG_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
 
 const DDG_REGIONS: Record<string, string> = { in: 'in-en', us: 'us-en', uk: 'uk-en', gb: 'uk-en', ae: 'xa-en', sg: 'sg-en', au: 'au-en', ca: 'ca-en', global: 'wt-wt' }
 
@@ -150,7 +158,8 @@ export async function ddgSearch(query: string, opts: SearchOptions, signal?: Abo
   const res = await fetchImpl('https://html.duckduckgo.com/html/', {
     method: 'POST',
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': BROWSER_UA, 'accept-language': 'en-IN,en;q=0.9' },
+    // DDG's bot check rejects some header sets (an accept-language header, newer Chrome UAs) with HTTP 202; this one passes
+    headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': DDG_UA },
     body: form.toString(),
   })
   const html = await res.text()
@@ -160,11 +169,67 @@ export async function ddgSearch(query: string, opts: SearchOptions, signal?: Abo
   return parseDdgHtml(html)
 }
 
+const SONAR_COUNTRY: Record<string, string> = { in: 'IN', us: 'US', uk: 'GB', gb: 'GB', ae: 'AE', sg: 'SG', au: 'AU', ca: 'CA' }
+
+/**
+ * Parses Sonar's numbered list ("1. **Title** — https://… — date. Excerpt [1]"). Falls back to the bare citations
+ * when the model ignored the format.
+ */
+export function parseSonar(content: string, citations: { url: string; title?: string }[]): SearchHit[] {
+  const hits: SearchHit[] = []
+  for (const item of content.split(/\n\s*(?=\d{1,2}\.\s)/)) {
+    const url = /https?:\/\/[^\s)\]—>]+/.exec(item)?.[0]?.replace(/[.,;]+$/, '')
+    if (!url) continue
+    const title = /\*\*(.+?)\*\*/.exec(item)?.[1]?.trim() ?? domainOf(url)
+    const snippet = item
+      .replace(/^\d{1,2}\.\s*/, '')
+      .replace(/\*\*(.+?)\*\*/, '')
+      .replace(url, '')
+      .replace(/\*?(publication )?date (not (shown|available|known)|unknown)\.?\*?/gi, '')
+      .replace(/\[\d+\]/g, '')
+      .replace(/[*_`]/g, '')
+      .replace(/^[\s—–:-]+/, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const published = /\b(20\d\d-\d\d-\d\d)\b/.exec(item)?.[1]
+    hits.push({ title, url, snippet, published, engine: 'sonar' })
+  }
+  if (hits.length) return hits
+  return citations.map((c) => ({ title: c.title ?? domainOf(c.url), url: c.url, snippet: '', engine: 'sonar' as const }))
+}
+
+export async function sonarSearch(ctx: Pick<ToolContext, 'env' | 'signal' | 'chargeUsage'>, query: string, opts: SearchOptions): Promise<SearchHit[]> {
+  const when = opts.recency === 'any' ? '' : ` Only include results published in the past ${opts.recency}.`
+  const where = opts.site ? ` Only include results from ${opts.site}.` : ''
+  const json = await openRouterChat(
+    ctx,
+    'web_search',
+    {
+      model: SONAR_MODEL,
+      max_tokens: 900,
+      temperature: 0,
+      web_search_options: { search_context_size: 'low', ...(SONAR_COUNTRY[opts.region] ? { user_location: { country: SONAR_COUNTRY[opts.region] } } : {}) },
+      messages: [
+        {
+          role: 'system',
+          content: `List the top ${opts.count} web search results as numbered items: **title** — URL — publication date (YYYY-MM-DD) if known — then a 2-sentence factual excerpt with the key numbers. No commentary.${when}${where}`,
+        },
+        { role: 'user', content: opts.site ? `${query} site:${opts.site}` : query },
+      ],
+    },
+    { timeoutMs: 40_000 },
+  )
+  const msg = json.choices?.[0]?.message
+  const cites = (msg?.annotations ?? []).flatMap((a) => (a.url_citation?.url ? [{ url: a.url_citation.url, title: a.url_citation.title }] : []))
+  return parseSonar(msg?.content ?? '', cites)
+}
+
 export function formatHits(query: string, hits: SearchHit[], opts: SearchOptions, searchedAs: string): { content: string; citations: Citation[] } {
   const filters = [opts.recency !== 'any' ? `recency: ${opts.recency}` : '', opts.site ? `site: ${opts.site}` : '', searchedAs !== query ? `searched as "${searchedAs}"` : '']
     .filter(Boolean)
     .join(', ')
-  const engines = [...new Set(hits.map((h) => (h.engine === 'exa' ? 'Exa' : 'DuckDuckGo')))].join(' + ')
+  const names = { exa: 'Exa', duckduckgo: 'DuckDuckGo', sonar: 'Perplexity Sonar' }
+  const engines = [...new Set(hits.map((h) => names[h.engine]))].join(' + ')
   const lines = hits.map((h, i) => {
     const meta = [domainOf(h.url), h.published ? h.published.slice(0, 10) : ''].filter(Boolean).join(' · ')
     return `[${i + 1}] ${h.title}\n${h.url}\n${meta}\n${h.snippet || '(no snippet)'}`
@@ -209,26 +274,27 @@ export const webSearch: Tool = {
     const keep = (h: SearchHit) => siteMatches(h.url, opts.site) && withinRecency(h.published, recency, now)
 
     const errors: string[] = []
-    let hits: SearchHit[] = []
-    try {
-      hits = (await exaSearch(ctx, searchedAs, opts)).filter(keep)
-    } catch (e) {
-      if (e instanceof BrainError && (e.code === 'budget_exceeded' || e.code === 'cancelled')) throw e
-      errors.push(`Exa: ${(e as Error).message}`)
-    }
-    if (hits.length < Math.min(opts.count, 3)) {
+    const hits: SearchHit[] = []
+    const seen = new Set<string>()
+    const engines: [string, () => Promise<SearchHit[]>][] = [
+      ['Exa', () => exaSearch(ctx, searchedAs, opts)],
+      ['DuckDuckGo', () => ddgSearch(searchedAs, opts, ctx.signal)],
+      ['Sonar', () => sonarSearch(ctx, searchedAs, opts)],
+    ]
+    for (const [name, search] of engines) {
+      if (hits.length >= Math.min(opts.count, 3)) break
       try {
-        const seen = new Set(hits.map((h) => normUrl(h.url)))
-        for (const h of (await ddgSearch(searchedAs, opts, ctx.signal)).filter(keep)) {
+        for (const h of (await search()).filter(keep)) {
           if (seen.has(normUrl(h.url))) continue
           seen.add(normUrl(h.url))
           hits.push(h)
         }
       } catch (e) {
-        errors.push(`DuckDuckGo: ${(e as Error).message}`)
+        if (e instanceof BrainError && (e.code === 'budget_exceeded' || e.code === 'cancelled')) throw e
+        errors.push(`${name}: ${(e as Error).message}`)
       }
     }
-    hits = hits.slice(0, opts.count)
+    hits.splice(opts.count)
     if (!hits.length) {
       return {
         content: errors.length

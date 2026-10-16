@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanExaContent, localizeQuery, parseDdgHtml, webSearch } from '../../src/tools/web-search'
+import { cleanExaContent, localizeQuery, parseDdgHtml, parseSonar, webSearch } from '../../src/tools/web-search'
 import { fakeCtx, fakeFetch } from './helpers'
 
 const exaResponse = (anns: { url: string; title: string; content: string }[]) =>
@@ -84,12 +84,17 @@ describe('web_search tool', () => {
     expect(res.citations?.[0]?.url).toBe('https://www.gadgets360.com/iphone-17-price-in-india')
   })
 
-  it('applies site and recency filters to Exa results and tops up from DuckDuckGo', async () => {
+  it('applies site and recency filters to Exa results and tops up from DuckDuckGo, then Sonar', async () => {
     const f = fakeFetch([
       [
         'openrouter.ai',
-        () =>
-          exaResponse([
+        (_u, init) =>
+          JSON.parse(String(init.body)).model === 'perplexity/sonar'
+            ? Response.json({
+                choices: [{ message: { content: '1. **Sonar pick** — https://www.reddit.com/r/sonar — 2026-10-14 — A recent thread.[1]\n\n2. **Elsewhere** — https://elsewhere.com/x — Not on reddit.' } }],
+                usage: { cost: 0.006 },
+              })
+            : exaResponse([
             { url: 'https://www.reddit.com/r/x', title: 'Fresh reddit', content: 'Published: 2026-10-15T00:00:00Z\nfresh' },
             { url: 'https://www.reddit.com/r/old', title: 'Old reddit', content: 'Published: 2024-01-01T00:00:00Z\nold' },
             { url: 'https://other.com/x', title: 'Other site', content: 'Published: 2026-10-15T00:00:00Z\nother' },
@@ -103,7 +108,22 @@ describe('web_search tool', () => {
     expect(res.content).not.toContain('Old reddit')
     expect(res.content).not.toContain('Other site')
     expect(res.content).toContain('Reddit thread') // DDG top-up, also reddit.com
+    expect(res.content).toContain('Sonar pick') // third engine fills the last slot
+    expect(res.content).toContain('via Exa + DuckDuckGo + Perplexity Sonar')
     expect(res.content).not.toContain('gadgets360')
+    expect(res.content).not.toContain('Elsewhere')
+  })
+
+  it('parseSonar reads the numbered list and falls back to citations', () => {
+    const live =
+      '1. **Buy iPhone 17** — https://www.apple.com/in/shop/buy-iphone/iphone-17 — *Publication date not shown.* Apple’s India store lists the iPhone 17 starting at **₹99,900**.[1]\n\n' +
+      '2. **Apple iPhone 17 (Black, 256 GB) - Flipkart** — https://www.flipkart.com/apple-iphone-17-black-256-gb/p/itm6eb — *Publication date not shown.* Flipkart lists it at **₹82,900**.[3]'
+    const hits = parseSonar(live, [])
+    expect(hits).toEqual([
+      { title: 'Buy iPhone 17', url: 'https://www.apple.com/in/shop/buy-iphone/iphone-17', snippet: 'Apple’s India store lists the iPhone 17 starting at ₹99,900.', published: undefined, engine: 'sonar' },
+      { title: 'Apple iPhone 17 (Black, 256 GB) - Flipkart', url: 'https://www.flipkart.com/apple-iphone-17-black-256-gb/p/itm6eb', snippet: 'Flipkart lists it at ₹82,900.', published: undefined, engine: 'sonar' },
+    ])
+    expect(parseSonar('no list here', [{ url: 'https://a.example/', title: 'A' }])[0]).toMatchObject({ url: 'https://a.example/', title: 'A' })
   })
 
   it('reports a clear error when every engine fails', async () => {
