@@ -7,15 +7,20 @@
     "icon": "./assets/images/icon.png",
     "scheme": "pocketmind",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#212121",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/icon.png",
       "bundleIdentifier": "com.kaushikmaddula.pocketmind",
       "appleTeamId": "873AX79CMH",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": ["shortcuts", "whatsapp", "sms", "tel", "mailto"],
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0b0b0d",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -24,7 +29,7 @@
       "package": "com.kaushikmaddula.pocketmind"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -32,9 +37,40 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#ffffff",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 76,
+          "dark": { "backgroundColor": "#212121", "image": "./assets/images/splash-icon.png" }
+        }
+      ],
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-mail-composer",
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        { "faceIDPermission": "PocketMind uses Face ID to keep your chats private." }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "PocketMind adds events to your calendar when you ask it to.",
+          "remindersPermission": "PocketMind creates reminders when you ask it to."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PocketMind lets you attach photos to a chat.",
+          "cameraPermission": "PocketMind lets you take a photo to ask about it."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "PocketMind saves generated images to your library.",
+          "savePhotosPermission": "PocketMind saves generated images to your library.",
+          "isAccessMediaLocationEnabled": false
         }
       ]
     ],
