@@ -120,7 +120,16 @@ async function settle(page: Page): Promise<void> {
 
 async function launch(ctx: RunContext): Promise<Browser> {
   if (!ctx.env.BROWSER) throw new Error('Browser Rendering is not enabled on this Brain (env.BROWSER binding missing)')
-  return puppeteer.launch(ctx.env.BROWSER, { keep_alive: 60_000 })
+  // a stuck launch (no capacity, local dev without Chrome) must not hold a task for minutes
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The cloud browser did not start within 30 s. Try again shortly, or use web_fetch.')), 30_000)
+  })
+  try {
+    return await Promise.race([puppeteer.launch(ctx.env.BROWSER, { keep_alive: 60_000 }), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 async function screenshotToFiles(ctx: RunContext, page: Page, name: string): Promise<string | undefined> {
