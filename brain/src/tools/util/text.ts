@@ -34,7 +34,7 @@ const STOPWORDS = new Set(
 /** Lower-case word tokens without stopwords (keeps numbers and non-Latin scripts). */
 export function tokenize(text: string): string[] {
   const out: string[] = []
-  for (const raw of text.toLowerCase().split(/[^\p{L}\p{N}]+/u)) {
+  for (const raw of text.toLowerCase().split(/[^\p{L}\p{M}\p{N}]+/u)) {
     if (raw.length < 2 && !/\d/.test(raw)) continue
     if (STOPWORDS.has(raw)) continue
     out.push(raw)
@@ -68,7 +68,7 @@ export function keywordScore(queryTerms: string[], text: string, idf?: Map<strin
 /** counts tokens that share a stem-ish prefix ("price" ~ "prices", "pricing") */
 function prefixMatches(term: string, tf: Map<string, number>): number {
   if (term.length < 4) return 0
-  const stem = term.slice(0, Math.max(4, term.length - 2))
+  const stem = term.slice(0, Math.max(4, term.length - 3))
   let n = 0
   for (const [tok, c] of tf) if (tok.startsWith(stem)) n += c * 0.7
   return n

@@ -66,7 +66,7 @@ export function htmlToMarkdown(html: string, baseUrl: string): ReadablePage {
   if (html.length <= READABILITY_MAX_HTML) {
     try {
       const { document: copy } = parseHTML(html)
-      const article = new Readability(copy as never, { charThreshold: 300, keepClasses: false }).parse()
+      const article = new Readability(copy as never, { charThreshold: 300, keepClasses: true }).parse()
       if (article?.content && (article.textContent?.length ?? 0) > Math.min(1500, bodyTextLength * 0.3)) {
         const { document: frag } = parseHTML(`<!doctype html><html><body>${article.content}</body></html>`)
         markdown = toMarkdown(frag.body as unknown as El, baseUrl)

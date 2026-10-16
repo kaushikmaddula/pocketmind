@@ -19,7 +19,7 @@ export function formatDate(ms: number, timeZone: string): string {
 
 /** FTS5 treats quotes, colons, hyphens etc. as syntax; keep words only. */
 export function ftsSafe(q: string): string {
-  return q.replace(/["'`:*^(){}[\]\-+~<>=|\\/]/g, ' ').replace(/\s+/g, ' ').trim()
+  return q.replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
 }
 
 export async function findChats(ctx: Pick<ToolContext, 'db' | 'models'>, query: string, limit: number): Promise<SearchHit[]> {

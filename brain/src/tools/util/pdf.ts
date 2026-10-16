@@ -39,7 +39,7 @@ export async function extractPdf(bytes: Uint8Array, maxPages = 500): Promise<Pdf
 /** A scanned PDF has pages but almost no text layer; it needs OCR. */
 export function looksScanned(pdf: PdfText): boolean {
   const chars = pdf.pages.reduce((n, p) => n + p.replace(/\s/g, '').length, 0)
-  return pdf.pages.length > 0 && chars / pdf.pages.length < 40
+  return pdf.pages.length > 0 && chars / pdf.pages.length < 10
 }
 
 /** "Page 3\n…" blocks, optionally only a 1-based inclusive range. */
