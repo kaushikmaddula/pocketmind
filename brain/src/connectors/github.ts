@@ -95,7 +95,8 @@ export class Github {
     const { workflow_runs } = await this.get<{ workflow_runs: GhRun[] }>(`/repos/${repo}/actions/runs?per_page=${perRepo}&exclude_pull_requests=true`)
     const latest = new Map<string, GhRun>()
     for (const run of workflow_runs) {
-      if (run.status !== 'completed') continue
+      // skipped/cancelled runs say nothing about whether the workflow is healthy
+      if (run.status !== 'completed' || run.conclusion === 'skipped' || run.conclusion === 'cancelled' || run.conclusion === 'neutral') continue
       const key = `${run.workflow_id}:${run.head_branch}`
       if (!latest.has(key)) latest.set(key, run)
     }

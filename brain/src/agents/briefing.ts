@@ -10,6 +10,7 @@ import { googleBriefingData } from '../connectors/google'
 import { isConnected } from '../connectors/store'
 import { clip } from './lib/ctx'
 import { ownerSystem } from './lib/harness'
+import { optionalCore } from './lib/optional-core'
 import { handle, json, notFound } from './lib/http'
 import { formatLocal, localDate, safeTz } from './lib/time'
 import { resolveTools } from './roles'
@@ -39,10 +40,10 @@ export function latestBriefing(db: Db): Briefing | undefined {
  * leaves approvals out instead of reading core's tables.
  */
 export function pendingApprovals(db: Db): Approval[] | undefined {
-  const fn: unknown = Reflect.get(core, 'listApprovals')
-  if (typeof fn !== 'function') return undefined
+  const fn = optionalCore<(db: Db, opts: { status: string }) => Approval[]>('listApprovals')
+  if (!fn) return undefined
   try {
-    return (fn as (db: Db, opts: { status: string }) => Approval[])(db, { status: 'pending' })
+    return fn(db, { status: 'pending' })
   } catch {
     return undefined
   }

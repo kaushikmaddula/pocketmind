@@ -74,9 +74,10 @@ export function tzOffsetMs(ms: number, tz: string): number {
 /** UTC instant for a local wall-clock time; undefined when that time doesn't exist (skipped by a DST jump). */
 export function zonedToUtc(year: number, month: number, day: number, hour: number, minute: number, tz: string): number | undefined {
   const wall = Date.UTC(year, month - 1, day, hour, minute)
+  // two passes: the offset at the guessed instant can differ from the offset at the wall time near DST changes
   let t = wall - tzOffsetMs(wall, tz)
-  const second = wall - tzOffsetMs(t, tz)
-  if (second !== t) t = second
+  const refined = wall - tzOffsetMs(t, tz)
+  if (refined !== t) t = refined
   const p = zonedParts(t, tz)
   if (p.year !== year || p.month !== month || p.day !== day || p.hour !== hour || p.minute !== minute) return undefined
   return t
@@ -101,16 +102,17 @@ export function localDayRange(ms: number, tz: string, addDays = 0): { start: num
   return { start, end }
 }
 
-/** "Fri 17 Oct 2026, 09:00" */
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "Sat 17 Oct 2026, 09:00" — built by hand so it reads the same on every runtime's ICU data. */
 export function formatLocal(ms: number, tz: string, opts: { date?: boolean; time?: boolean } = {}): string {
-  const showDate = opts.date ?? true
-  const showTime = opts.time ?? true
-  return new Intl.DateTimeFormat('en-IN', {
-    timeZone: tz,
-    hourCycle: 'h23',
-    ...(showDate ? { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' } : {}),
-    ...(showTime ? { hour: '2-digit', minute: '2-digit' } : {}),
-  }).format(new Date(ms))
+  const p = zonedParts(ms, tz)
+  const date = `${DAY_NAMES[p.weekday]} ${p.day} ${MONTH_NAMES[p.month - 1]} ${p.year}`
+  const time = `${pad(p.hour)}:${pad(p.minute)}`
+  if (opts.date === false) return time
+  if (opts.time === false) return date
+  return `${date}, ${time}`
 }
 
 /** ISO string with the zone's offset, e.g. "2026-10-17T09:00:00+05:30" (what Google Calendar wants). */

@@ -74,7 +74,7 @@ export function isConsequential(action: BrowserAction, el: SnapEl | undefined): 
   if (action.consequential) return true
   if (action.action !== 'click' && action.action !== 'press_enter') return false
   if (!el) return action.action === 'press_enter'
-  const label = `${el.text} ${el.name ?? ''} ${el.type ?? ''}`
+  const label = `${el.text} ${el.name ?? ''}`
   if (el.formHasSensitive) return true
   if (CONSEQUENTIAL.test(label)) return true
   if (action.action === 'press_enter') {

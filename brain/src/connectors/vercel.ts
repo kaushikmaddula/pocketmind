@@ -118,7 +118,7 @@ export async function connectVercel(token: string, teamId: string | undefined, s
 export function logExcerpt(lines: string[], max = 80): string {
   const clean = lines.map((l) => l.replace(/\u001b\[[0-9;]*m/g, '')).filter((l, i, a) => l.trim() || (a[i - 1] ?? '').trim())
   const first = clean.findIndex((l) => /(error|failed|ERR!|exited with|Cannot find|not found|Type error)/i.test(l))
-  const start = first >= 0 ? Math.max(0, Math.min(first - 3, clean.length - max)) : Math.max(0, clean.length - max)
+  const start = first >= 0 ? Math.max(0, first - 3) : Math.max(0, clean.length - max)
   return truncate(clean.slice(start, start + max).join('\n'), 6500)
 }
 

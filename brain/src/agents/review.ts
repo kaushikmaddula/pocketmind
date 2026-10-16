@@ -7,6 +7,7 @@ import { FAILED_STATES, stateOf, vercel } from '../connectors/vercel'
 import { cockpitData, cockpitMarkdown } from '../connectors/cockpit'
 import { clip, errorMessage } from './lib/ctx'
 import { ownerSystem } from './lib/harness'
+import { optionalCore } from './lib/optional-core'
 import { localDate, safeTz } from './lib/time'
 import { listTasks } from './tasks'
 
@@ -14,10 +15,10 @@ const WEEK = 7 * 86_400_000
 
 /** Core may expose `getUsageSummary(db, days)` (same shape as GET /v1/usage). */
 function usageSummary(db: Db): { monthUsd?: number; byDay?: { day: string; usd: number }[]; byFeature?: { feature: string; usd: number }[] } | undefined {
-  const fn: unknown = Reflect.get(core, 'getUsageSummary')
-  if (typeof fn !== 'function') return undefined
+  const fn = optionalCore<(db: Db, days: number) => ReturnType<typeof usageSummary>>('getUsageSummary')
+  if (!fn) return undefined
   try {
-    return (fn as (db: Db, days: number) => ReturnType<typeof usageSummary>)(db, 7)
+    return fn(db, 7)
   } catch {
     return undefined
   }
