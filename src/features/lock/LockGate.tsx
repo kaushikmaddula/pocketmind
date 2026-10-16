@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { shouldAutoLock } from '@/lib/lock'
 import { useSettings } from '@/lib/settings'
@@ -79,9 +79,13 @@ function useAutoLock(enabled: boolean, minutes: number, lockNow: () => void) {
   }, [enabled, minutes, lockNow])
 }
 
-/** Sheets and other portals live outside the children wrapper, so make every other body child inert too. */
+/**
+ * Sheets and other portals live outside the children wrapper, so make every other body child inert too.
+ * A layout effect so the page is inert in the same frame the lock screen appears, and usable again in the same
+ * frame it goes away.
+ */
 function useInertOutside(active: boolean, keep: RefObject<HTMLElement | null>) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return
     const touched: Element[] = []
     const apply = () => {

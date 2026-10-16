@@ -1,13 +1,12 @@
-import { memo, useDeferredValue, useMemo } from 'react'
+import { memo, useDeferredValue, useMemo, useSyncExternalStore } from 'react'
 import ReactMarkdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import rehypeKatex from 'rehype-katex'
-import rehypeHighlight from 'rehype-highlight'
 import { ImageIcon } from 'lucide-react'
-import 'katex/dist/katex.min.css'
 import '../markdown.css'
 import { cn } from '@/lib/cn'
+import { areLanguagesSettled, fenceLanguages, rehypeLazyHighlight, subscribeLanguages } from '../highlight'
+import { isMathSettled, rehypeLazyMath, subscribeMath } from '../math'
 import { escapeCurrency, normalizeMath, splitMarkdownBlocks } from '../markdownBlocks'
 import { CodeBlock } from './CodeBlock'
 
@@ -35,11 +34,7 @@ function rehypeLineBreaks() {
 type PluginList = NonNullable<Options['rehypePlugins']>
 
 const remarkPlugins: PluginList = [remarkGfm, remarkMath]
-const rehypePlugins: PluginList = [
-  rehypeLineBreaks,
-  [rehypeKatex, { throwOnError: false, strict: 'ignore' }],
-  [rehypeHighlight, { detect: false }],
-]
+const rehypePlugins: PluginList = [rehypeLineBreaks, rehypeLazyMath, rehypeLazyHighlight]
 
 function isExternal(href: string | undefined): boolean {
   return !!href && !href.startsWith('#')
@@ -82,7 +77,19 @@ const components: Components = {
   ),
 }
 
+/**
+ * Re-renders a block once the lazy pieces it uses (KaTeX, code grammars) finish loading. The plugins request them
+ * while rendering; subscribing here keeps blocks that don't need them from re-rendering when they arrive.
+ */
+function useLazyRenderers(text: string) {
+  const languages = useMemo(() => fenceLanguages(text), [text])
+  const mayHaveMath = text.includes('$')
+  useSyncExternalStore(subscribeLanguages, () => areLanguagesSettled(languages))
+  useSyncExternalStore(subscribeMath, () => !mayHaveMath || isMathSettled())
+}
+
 const MarkdownBlock = memo(function MarkdownBlock({ text }: { text: string }) {
+  useLazyRenderers(text)
   return (
     <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={rehypePlugins} components={components}>
       {text}
