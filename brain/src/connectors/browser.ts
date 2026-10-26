@@ -128,7 +128,7 @@ async function launch(ctx: RunContext): Promise<Browser> {
   try {
     return await Promise.race([puppeteer.launch(ctx.env.BROWSER, { keep_alive: 60_000 }), timeout])
   } finally {
-    clearTimeout(timer)
+    if (timer !== undefined) clearTimeout(timer)
   }
 }
 
