@@ -61,7 +61,8 @@ export async function registerForPush(deviceName?: string): Promise<PushRegistra
     (Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId ?? Constants.easConfig?.projectId
   if (!projectId) return { status: 'unavailable', reason: 'Missing EAS projectId in app.json (run `eas init`).' }
   try {
-    const { data } = await Notifications.getExpoPushTokenAsync({ projectId })
+    // APNs registration can stall (no network, some simulators) — never hang the caller.
+    const { data } = await withTimeout(Notifications.getExpoPushTokenAsync({ projectId }), 20_000, 'Timed out getting a push token from Apple.')
     return {
       status: 'granted',
       registration: { pushToken: data, platform: Platform.OS === 'ios' ? 'ios' : 'android', name: deviceName },
@@ -109,4 +110,20 @@ export function listenForNotificationTaps(
     tapSubscription.remove()
     decidedSubscription?.remove()
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
 }

@@ -32,6 +32,7 @@ declare class PocketMindNativeModule extends NativeModule<Events> {
   readWidgetSnapshot(): string
   reloadWidgets(kind: string | null): void
   refreshWidgetsFromBrain(): Promise<boolean>
+  askViaNative(text: string, waitSeconds: number): Promise<{ text: string; conversationId?: string | null; finished: boolean }>
   listSharedPayloads(): RawSharedPayload[]
   getSharedPayload(id: string): RawSharedPayload | null
   removeSharedPayload(id: string): void

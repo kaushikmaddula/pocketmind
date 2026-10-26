@@ -97,6 +97,13 @@ final class PocketMindNative: Module {
       return true
     }
 
+    /// Runs a question through the exact path Siri's "Ask PocketMind" uses (Swift client, SSE until `done`).
+    /// For diagnostics and the Settings "test Siri connection" button; the app's chat uses its own client.
+    AsyncFunction("askViaNative") { (text: String, waitSeconds: Double) async throws -> [String: Any] in
+      let answer = try await PMBrainClient.require(timeout: waitSeconds + 10).ask(text, effort: "quick", waitSeconds: waitSeconds)
+      return ["text": answer.text, "conversationId": answer.conversationId as Any, "finished": answer.finished]
+    }
+
     // MARK: Share inbox
 
     Function("listSharedPayloads") { () -> [[String: Any]] in

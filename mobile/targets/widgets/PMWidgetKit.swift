@@ -4,7 +4,7 @@ import SwiftUI
 import WidgetKit
 
 enum PMColor {
-  static let accent = Color.accentColor
+  static let accent = Color("$accent")
   static let surface = Color("PMSurface")
   static let text = Color("PMText")
   static let muted = Color("PMMuted")

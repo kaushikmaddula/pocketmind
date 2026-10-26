@@ -3,7 +3,7 @@
  * Every function is a safe no-op (or returns a "not available" value) on web, Android and Expo Go.
  */
 export { useNativeIntegrations, type NativeIntegrationOptions } from './useNativeIntegrations'
-export { setBrainConfig, clearBrainConfig, getBrainConfigStatus } from './brainConfig'
+export { setBrainConfig, clearBrainConfig, getBrainConfigStatus, testNativeConnection } from './brainConfig'
 export { updateWidgets, patchWidgets, readWidgets, refreshWidgetsFromBrain, reloadWidgets } from './widgets'
 export { buildWidgetSnapshot, activityStateFromTask, plainText, type SnapshotInput } from './snapshot'
 export { getSharedPayload, listSharedPayloads, removeSharedPayload, promptFromSharedPayload } from './share'
