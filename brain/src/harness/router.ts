@@ -324,10 +324,14 @@ function toolNames(c: Classification, effort: Exclude<Effort, 'auto'>, env: Rout
   if (effort !== 'quick') {
     if (!env.incognito && env.settings.memoryEnabled) add(['remember', 'recall_memory'])
     add(['get_time'])
-    if (c.taskType === 'math' || c.taskType === 'analysis') add(['run_code'])
+    // any real arithmetic (EMI, GST, splits, conversions of many numbers) is computed, not estimated
+    if (c.taskType === 'math' || c.taskType === 'analysis' || MATH.test(input.userText) || (c.highStakes && /\d/.test(input.userText))) add(['run_code'])
     if ((c.taskType === 'coding' || c.taskType === 'writing') && c.complexity !== 'low') add(TOOL_GROUPS.artifact)
+    // their saved documents may already hold the answer (only offered when the library has items)
+    if (c.taskType === 'research' || c.taskType === 'analysis') add(['search_library'])
     if (c.complexity === 'high') add(['spawn_agents'])
   }
+  // the file itself is in the message for file-capable models; read_attachment covers pages, long files, other models
   if (input.attachments?.some((a) => a.kind !== 'image')) add(['read_attachment'])
   if (env.incognito) TOOL_GROUPS.memory.forEach((n) => wanted.delete(n))
 

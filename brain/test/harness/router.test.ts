@@ -130,6 +130,14 @@ describe('mapRoute', () => {
     expect(r.tools).not.toContain('vercel_list_deployments')
     expect(r.tools).not.toContain('generate_image')
   })
+  it('offers run_code for money maths even when the classifier calls it chat, and the library for research', () => {
+    const money = mapRoute(input('EMI for ₹12 lakh at 8.75% over 5 years, should I take it?'), cls({ taskType: 'chat', highStakes: true }), env())
+    expect(money.tools).toContain('run_code')
+    const research = mapRoute(input('compare these two phones'), cls({ taskType: 'research', tools: ['web'] }), env({ available: [...OTHER_TOOLS] }))
+    expect(research.tools).toEqual(expect.arrayContaining(['web_search', 'search_library']))
+    const chatOnly = mapRoute(input('tell me a story'), cls({ taskType: 'chat' }), env())
+    expect(chatOnly.tools).not.toContain('run_code')
+  })
   it('drops memory tools in incognito', () => {
     const r = mapRoute(input('remember I like chai'), cls({ tools: ['memory'] }), env({ incognito: true }))
     expect(r.tools).not.toContain('remember')
