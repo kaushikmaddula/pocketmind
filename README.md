@@ -1,5 +1,42 @@
 # PocketMind
 
+**A private, bring-your-own-key AI chat app, and the agent server behind its next version.** Every model from every key in one picker, with on-device memory and end-to-end encrypted backup.
+
+**Status:** v1 web app live at <https://pocketmind-omega.vercel.app>. The v2 "Brain" agent server is deployed; its tool, sub-agent and connector modules are still being built.
+
+## What it does
+
+- **v1 (web, PWA):** one model picker across OpenRouter, OpenAI and xAI keys, streaming replies, on-device memory, saved prompts and assistants, side-by-side model comparison, a PIN lock and encrypted cloud backup. Keys are only ever sent to their own provider.
+- **v2 Brain:** a private server that holds the chats and keeps an AI turn running even when the app is closed. A native iOS app is in progress.
+
+## AI engineering highlights
+
+- **Hand-written agent loop** (`brain/src/core/loop.ts`): parallel tool calls, approval gates before risky actions, and a budget and abort check on every step.
+- **Run engine:** each turn runs plan, act or delegate, verify, save.
+- **Resumable streaming:** every run event is stored with a sequence number, so a client that drops can reconnect and replay from where it left off; a turn cut off by a restart is saved as an error with a retry.
+- **Usage ledger** with daily, monthly and per-task spend caps.
+
+## Stack
+
+React 19, TypeScript, Vite, Tailwind 4, IndexedDB (Dexie) · Vercel · Cloudflare Worker + Durable Object (SQLite) · OpenRouter · Expo (iOS) · Vitest.
+
+## Architecture
+
+```
+Web app (PWA) --keys--> OpenRouter / OpenAI / xAI         (v1, all in the browser)
+
+iOS app --SSE--> Brain: Cloudflare Worker -> Durable Object (SQLite)
+                         agent loop, run log, usage ledger
+```
+
+---
+
+## Developer notes
+
+The original project README follows unchanged.
+
+## PocketMind
+
 A personal AI chat app for one owner. Bring your own keys (OpenRouter, OpenAI, xAI): every model from every key in
 one picker, streaming replies, on-device memory, saved prompts and assistants, side-by-side model comparison, a PIN
 lock, and an optional end-to-end-encrypted cloud backup. No accounts, no analytics, no monetization.
@@ -9,7 +46,7 @@ lock, and an optional end-to-end-encrypted cloud backup. No accounts, no analyti
 - **v2 (in progress):** a native iOS app plus a private "Brain" server that runs tools, subagents, schedules and
   connectors on the owner's behalf. See [docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Repo layout
+### Repo layout
 
 | Path | What it is |
 |---|---|
@@ -27,7 +64,7 @@ Inside `src/`: `features/<area>/` holds screens and components (chat, models, hi
 ...), `lib/` holds the logic (providers, model catalog, prompt engine, memory, backup, sync, db), and tests sit next
 to the code in `__tests__/` folders.
 
-## Run, test, build (web app)
+### Run, test, build (web app)
 
 Needs Node 22+ and pnpm.
 
@@ -43,7 +80,7 @@ pnpm preview      # serve dist/ locally on http://localhost:4173
 The app version lives in `src/lib/version.ts` (PATCH for fixes, MINOR for features) and is mirrored in
 `package.json`; a test keeps the two in step.
 
-## Deploy
+### Deploy
 
 Vercel project `pocketmind`, connected to this GitHub repo:
 
@@ -54,7 +91,7 @@ Vercel project `pocketmind`, connected to this GitHub repo:
   `evals/` and `harness/` out of the web deploy.
 - Cloud backup needs the project's private Vercel Blob store linked (it provides the Blob token to `api/sync.ts`).
 
-## Further reading
+### Further reading
 
 - [docs/ROADMAP.md](docs/ROADMAP.md): where the product is going and why.
 - [docs/ARCHITECTURE-v2.md](docs/ARCHITECTURE-v2.md): v2 shape, module ownership, rules for every contributor.
