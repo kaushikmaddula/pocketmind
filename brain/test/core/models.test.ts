@@ -60,18 +60,26 @@ describe('OpenRouterClient', () => {
     expect(r.usage.costUsd).toBeCloseTo(0.0000735, 10)
   })
 
+  it('rejects implicit web models or plugins and excludes them from model fallbacks', async () => {
+    const req = { model: 'test/model', messages: [], feature: 'test' }
+    for (const id of ['test/model:online', 'perplexity/sonar-pro', 'openai/gpt-4o-search-preview']) {
+      await expect(client().buildBody({ ...req, model: id })).rejects.toThrow(/Exa/)
+    }
+    await expect(client().buildBody({ ...req, plugins: [{ id: 'web' }] })).rejects.toThrow(/Exa/)
+  })
+
   it('builds the request: fallbacks, reasoning, json schema, plugins, tools', async () => {
     fake = fakeOpenRouter({ chunks: textReply('{"a":1}') })
     await client().complete({
       model: 'test/model',
-      fallbacks: ['other/model', 'test/model'],
+      fallbacks: ['other/model', 'test/model', 'test/foo:online'],
       messages: [
         { role: 'system', content: 's' },
         { role: 'assistant', content: '', reasoning: 'hidden' },
         { role: 'user', content: 'u' },
       ],
       reasoning: { effort: 'high' },
-      plugins: [{ id: 'web', max_results: 3 }],
+      plugins: [{ id: 'response-healing' }],
       tools: [{ type: 'function', function: { name: 't', description: 'd', parameters: { type: 'object' } } }],
       toolChoice: 'auto',
       maxTokens: 500,
@@ -82,7 +90,7 @@ describe('OpenRouterClient', () => {
     const body = fake.requests[0]!
     expect(body.models).toEqual(['test/model', 'other/model'])
     expect(body.reasoning).toEqual({ effort: 'high' })
-    expect(body.plugins).toEqual([{ id: 'web', max_results: 3 }])
+    expect(body.plugins).toEqual([{ id: 'response-healing' }])
     expect(body.tool_choice).toBe('auto')
     expect(body.max_tokens).toBe(500)
     expect(body.temperature).toBe(0.3)

@@ -16,6 +16,8 @@
  */
 import type {
   Approval,
+  Assistant,
+  Project,
   Artifact,
   BrainEvent,
   BrainSettings,
@@ -46,6 +48,10 @@ export interface Env {
   /** Cloudflare Browser Rendering (JS pages, browser agent) */
   BROWSER?: Fetcher
   OPENROUTER_API_KEY: string
+  EXA_API_KEY?: string
+  /** Separate bindings prevent accidental activation of LangSmith automatic SDK tracing. */
+  POCKETMIND_TRACE_METADATA?: string
+  POCKETMIND_LANGSMITH_KEY?: string
   /** owner bearer token (secret) */
   OWNER_TOKEN: string
   /** Expo push access token (optional; Expo push works without it for low volume) */
@@ -248,6 +254,11 @@ export interface RunContext {
   runId: Id
   conversationId?: Id
   taskId?: Id
+  /** Snapshot of conversation scope shared with all tools and delegated agents. */
+  projectId?: Id
+  memoryDisabled?: boolean
+  assistantTools?: string[]
+  waitUntil?(p: Promise<unknown>): void
   /** abort when the owner presses stop / cancels the task */
   signal: AbortSignal
   incognito: boolean
@@ -364,10 +375,13 @@ export interface TurnInput {
     effort: Effort
     webSearch: 'auto' | 'on' | 'off'
     verify: boolean
+    research?: boolean
     council?: string[]
     assistantId?: Id
     projectId?: Id
   }
+  assistant?: Pick<Assistant, 'name' | 'instructions'> & Partial<Pick<Assistant, 'memory' | 'tools'>>
+  project?: Pick<Project, 'name' | 'instructions'>
   /** conversation-level instructions */
   instructions?: string
   /** compacted summary of older turns, if any */
@@ -423,6 +437,8 @@ export interface HarnessHooks {
 }
 
 export interface AgentsHooks {
+  getAssistant?(db: Db, id: Id): Assistant | undefined
+  getProject?(db: Db, id: Id): Project | undefined
   runAgent(spec: AgentSpec, ctx: RunContext): Promise<AgentResult>
   /** handles TurnPlan.delegate (research / council) inside a chat turn; streams via ctx.emit */
   runDelegated(input: TurnInput, plan: TurnPlan, ctx: RunContext): Promise<LoopResult>
@@ -431,6 +447,7 @@ export interface AgentsHooks {
 // ───────────────────────────── Modules ─────────────────────────────
 
 export interface RouteContext {
+  chargeUsage?: RunContext['chargeUsage']
   env: Env
   db: Db
   kv(namespace: string): Kv
@@ -439,7 +456,7 @@ export interface RouteContext {
   settings(): BrainSettings
   updateSettings(patch: Partial<BrainSettings>): BrainSettings
   /** builds a RunContext for background work started from a route (tasks, schedules) */
-  createRun(opts: { taskId?: Id; conversationId?: Id; incognito?: boolean }): RunContext
+  createRun(opts: { taskId?: Id; conversationId?: Id; assistantId?: Id; incognito?: boolean }): RunContext
   /** start an SSE response streaming a run's events (used by /chat, /tasks/:id/events…) */
   sse(runId: Id, after?: number): Response
   /** keep the DO alive until the promise settles */

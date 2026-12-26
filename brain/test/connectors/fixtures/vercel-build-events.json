@@ -1,0 +1,13 @@
+[
+ {"type": "stdout", "created": 1792061500000, "payload": {"text": "Running build in Washington, D.C., USA (East) – iad1"}},
+ {"type": "stdout", "created": 1792061500100, "payload": {"text": "Cloning github.com/octo-owner/repo-c (Branch: main, Commit: 1a2b3c4)"}},
+ {"type": "stdout", "created": 1792061503000, "payload": {"text": "Running \"npm run build\""}},
+ {"type": "stdout", "created": 1792061504000, "payload": {"text": "> expo export --platform web"}},
+ {"type": "stdout", "created": 1792061510000, "payload": {"text": "Starting Metro Bundler"}},
+ {"type": "stderr", "created": 1792061520000, "payload": {"text": "Error: Format error decoding Ico: The PNG is not in RGBA format!"}},
+ {"type": "stderr", "created": 1792061520010, "payload": {"text": "- The PNG is not in RGBA format!"}},
+ {"type": "stderr", "created": 1792061520020, "payload": {"text": ""}},
+ {"type": "stderr", "created": 1792061520030, "payload": {"text": ""}},
+ {"type": "stderr", "created": 1792061520040, "payload": {"text": "    at ignore-listed frames"}},
+ {"type": "stderr", "created": 1792061521000, "payload": {"text": "Error: Command \"npm run build\" exited with 1"}}
+]

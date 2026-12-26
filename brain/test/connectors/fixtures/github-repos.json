@@ -1,0 +1,67 @@
+[
+ {
+  "full_name": "octo-owner/repo-a",
+  "name": "repo-a",
+  "private": true,
+  "html_url": "https://github.com/octo-owner/repo-a",
+  "description": "Example repository",
+  "pushed_at": "2026-10-16T15:12:09Z",
+  "default_branch": "main",
+  "open_issues_count": 0,
+  "archived": false,
+  "fork": false,
+  "language": "TypeScript"
+ },
+ {
+  "full_name": "octo-owner/repo-b",
+  "name": "repo-b",
+  "private": true,
+  "html_url": "https://github.com/octo-owner/repo-b",
+  "description": "Example repository",
+  "pushed_at": "2026-10-16T14:32:31Z",
+  "default_branch": "main",
+  "open_issues_count": 0,
+  "archived": false,
+  "fork": false,
+  "language": "Shell"
+ },
+ {
+  "full_name": "octo-owner/repo-c",
+  "name": "repo-c",
+  "private": true,
+  "html_url": "https://github.com/octo-owner/repo-c",
+  "description": "Example repository",
+  "pushed_at": "2026-10-16T13:32:26Z",
+  "default_branch": "main",
+  "open_issues_count": 0,
+  "archived": false,
+  "fork": false,
+  "language": "TypeScript"
+ },
+ {
+  "full_name": "octo-owner/repo-d",
+  "name": "repo-d",
+  "private": true,
+  "html_url": "https://github.com/octo-owner/repo-d",
+  "description": "Example repository",
+  "pushed_at": "2026-10-15T10:52:46Z",
+  "default_branch": "main",
+  "open_issues_count": 0,
+  "archived": false,
+  "fork": false,
+  "language": "JavaScript"
+ },
+ {
+  "full_name": "octo-owner/repo-e",
+  "name": "repo-e",
+  "private": true,
+  "html_url": "https://github.com/octo-owner/repo-e",
+  "description": "Example repository",
+  "pushed_at": "2026-10-13T10:34:16Z",
+  "default_branch": "next",
+  "open_issues_count": 0,
+  "archived": false,
+  "fork": false,
+  "language": "TypeScript"
+ }
+]

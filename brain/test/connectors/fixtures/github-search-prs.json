@@ -1,0 +1,48 @@
+{
+ "total_count": 19,
+ "incomplete_results": false,
+ "items": [
+  {
+   "number": 1,
+   "title": "Example PR title",
+   "html_url": "https://github.com/octo-owner/repo-f/pull/1",
+   "state": "open",
+   "updated_at": "2026-10-12T20:41:47Z",
+   "created_at": "2026-10-10T18:22:44Z",
+   "draft": false,
+   "user": {
+    "login": "octo-owner"
+   },
+   "repository_url": "https://api.github.com/repos/octo-owner/repo-f",
+   "pull_request": {}
+  },
+  {
+   "number": 8,
+   "title": "Example PR title",
+   "html_url": "https://github.com/octo-owner/repo-a/pull/8",
+   "state": "closed",
+   "updated_at": "2026-10-16T14:56:46Z",
+   "created_at": "2026-10-09T12:54:04Z",
+   "draft": false,
+   "user": {
+    "login": "octo-owner"
+   },
+   "repository_url": "https://api.github.com/repos/octo-owner/repo-a",
+   "pull_request": {}
+  },
+  {
+   "number": 7,
+   "title": "Example PR title",
+   "html_url": "https://github.com/octo-owner/repo-a/pull/7",
+   "state": "closed",
+   "updated_at": "2026-10-16T14:56:45Z",
+   "created_at": "2026-10-09T12:31:54Z",
+   "draft": false,
+   "user": {
+    "login": "octo-owner"
+   },
+   "repository_url": "https://api.github.com/repos/octo-owner/repo-a",
+   "pull_request": {}
+  }
+ ]
+}

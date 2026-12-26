@@ -39,6 +39,9 @@ function validate(body: unknown): ChatRequest {
   }
   if (!req.text.trim() && !req.attachmentIds?.length && !req.regenerateMessageId) throw badRequest('Say something first')
   if (req.options !== undefined && !isObj(req.options)) throw badRequest('options must be an object')
+  for (const id of [req.options?.assistantId, req.options?.projectId]) {
+    if (id !== undefined && (typeof id !== 'string' || !id.trim() || id.length > 200)) throw badRequest('Invalid assistant or project ID')
+  }
   if (req.clientRequestId !== undefined && (typeof req.clientRequestId !== 'string' || req.clientRequestId.length > 200)) {
     throw badRequest('clientRequestId must be a short string')
   }
@@ -58,6 +61,7 @@ export function startChat(core: BrainCore, body: unknown): Response {
   if (req.conversationId) {
     const found = getConversation(db, req.conversationId)
     if (!found) throw notFound('Conversation')
+    if (req.options?.incognito === true && !found.incognito) throw badRequest('Start a new chat to turn memory off')
     conv = found
   } else {
     isNew = true
@@ -121,7 +125,7 @@ export function startChat(core: BrainCore, body: unknown): Response {
   const ctx = core.runContext({ runId, kind: 'chat', signal, conversationId: conv.id, incognito: conv.incognito })
   ctx.emit({ type: 'run', runId, conversationId: conv.id, userMessageId: userMsg.id, assistantMessageId: assistantMsg.id })
 
-  if ((isNew || conv.title === DEFAULT_TITLE) && req.text.trim()) {
+  if (!conv.incognito && (isNew || conv.title === DEFAULT_TITLE) && req.text.trim()) {
     const title = quickTitle(req.text)
     if (setAutoTitle(db, conv.id, title)) ctx.emit({ type: 'title', conversationId: conv.id, title })
   }
@@ -215,11 +219,23 @@ function turnInput(core: BrainCore, conv: Conversation, history: Message[], user
       verify: o.verify ?? false,
     },
   }
+  if (o.research === true && input.options.webSearch !== 'off') input.options.research = true
   if (o.council?.length) input.options.council = o.council
   const assistantId = o.assistantId ?? conv.assistantId
-  if (assistantId) input.options.assistantId = assistantId
-  const projectId = o.projectId ?? conv.projectId
-  if (projectId) input.options.projectId = projectId
+  if (assistantId) {
+    input.options.assistantId = assistantId
+    const assistant = core.agents.hooks.getAssistant?.(core.db, assistantId)
+    if (assistant) {
+      input.assistant = assistant
+      if (input.options.model === 'auto') input.options.model = assistant.model
+      if ((!o.effort || o.effort === 'auto') && !conv.effort && assistant.effort) input.options.effort = assistant.effort
+    }
+  }
+  // A stale client cannot redirect this chat's memory to a different project.
+  if (conv.projectId) {
+    input.options.projectId = conv.projectId
+    input.project = core.agents.hooks.getProject?.(core.db, conv.projectId)
+  }
   if (conv.instructions) input.instructions = conv.instructions
   if (summary) input.summary = summary
   return input
@@ -243,6 +259,9 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
     const branch = listMessages(db, conversationId, { headMessageId: userMsg.id })
     const compacted = await compact(core, ctx, conversationId, branch)
     input = turnInput(core, conv, compacted.history, userMsg, req, compacted.summary)
+    ctx.projectId = input.options.projectId
+    ctx.assistantTools = input.assistant?.tools
+    ctx.memoryDisabled = !ctx.settings().memoryEnabled || (!!input.options.assistantId && !input.assistant?.memory)
     plan = await core.harness.hooks.planTurn(input, ctx)
     const route = ctx.step('route', `Using ${plan.model}`, { model: plan.model })
     ctx.emit({ type: 'route', model: plan.model, effort: plan.effort, reason: plan.reason })

@@ -55,9 +55,14 @@ function perMTok(v: unknown): number {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 1e6 * 1e6) / 1e6 : 0
 }
 
+// Dedicated web-grounded models and the online suffix can silently run searches outside the Exa tools.
+function selfSearching(id: string): boolean {
+  return /:online(?:$|:)|^(?:~?perplexity\/sonar|openai\/[^:]*-search(?:-|$|:))/i.test(id.trim())
+}
+
 export function toModelInfo(raw: RawModel): ModelInfo | undefined {
   // `~vendor/...-latest` aliases duplicate real entries; `:batch` entries only work through the Batch API.
-  if (!raw.id || raw.id.startsWith('~') || raw.id.endsWith(':batch')) return undefined
+  if (!raw.id || selfSearching(raw.id) || raw.id.startsWith('~') || raw.id.endsWith(':batch')) return undefined
   const params = raw.supported_parameters ?? []
   const output = raw.architecture?.output_modalities ?? ['text']
   const p = raw.pricing ?? {}
@@ -242,6 +247,9 @@ export class OpenRouterClient implements ModelClient {
   }
 
   async buildBody(req: ModelRequest): Promise<Json> {
+    if (selfSearching(req.model) || req.plugins?.some((plugin) => plugin.id === 'web')) {
+      throw new BrainError('bad_request', 'Choose a chat model without built-in search. Web research runs through Exa only.', false, 400)
+    }
     const info = await this.getModel(req.model).catch(() => undefined)
     const body: Json = {
       model: req.model,
@@ -249,7 +257,7 @@ export class OpenRouterClient implements ModelClient {
       stream: true,
       usage: { include: true },
     }
-    const fallbacks = (req.fallbacks ?? []).filter((m) => m && m !== req.model)
+    const fallbacks = (req.fallbacks ?? []).filter((m) => m && m !== req.model && !selfSearching(m))
     if (fallbacks.length) body.models = [req.model, ...fallbacks].slice(0, 4)
     if (req.tools?.length) {
       body.tools = req.tools
@@ -497,8 +505,8 @@ export class OpenRouterClient implements ModelClient {
     if (this.memCatalog && now - this.memCatalog.at < CATALOG_TTL_MS) return this.memCatalog.models
     const cached = this.opts.kv?.get<{ at: number; models: ModelInfo[] }>('catalog')
     if (cached && now - cached.at < CATALOG_TTL_MS) {
-      this.memCatalog = cached
-      return cached.models
+      this.memCatalog = { ...cached, models: cached.models.filter((m) => !selfSearching(m.id)) }
+      return this.memCatalog.models
     }
     this.catalogPromise ??= this.fetchCatalog()
       .then((models) => {
@@ -507,7 +515,7 @@ export class OpenRouterClient implements ModelClient {
         return models
       })
       .catch((err) => {
-        if (cached) return cached.models
+        if (cached) return cached.models.filter((m) => !selfSearching(m.id))
         throw err
       })
       .finally(() => {

@@ -1,0 +1,12 @@
+{
+  "cli": {"version": ">= 24.0.0", "appVersionSource": "remote"},
+  "build": {
+    "testflight": {
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {"resourceClass": "m-medium"}
+    },
+    "simulator": {"distribution": "internal", "ios": {"simulator": true}}
+  },
+  "submit": { "testflight": { "ios": {"appleTeamId": "873AX79CMH"} } }
+}

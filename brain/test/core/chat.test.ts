@@ -1,6 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { BrainEvent, Conversation, Message, Page, UsageSummary } from '../../../shared/protocol'
-import { api, apiJson, fakeOpenRouter, idle, readEvents, textOf, textReply, type FakeOpenRouter } from './helpers'
+import { api, apiJson, fakeOpenRouter, idle, readEvents, textOf, textReply, withCore, type FakeOpenRouter } from './helpers'
+
+// This suite exercises storage and streaming without the remote Workers AI binding.
+beforeEach(async () => {
+  await withCore((core) => { core.baseModels.embed = async () => [] })
+})
 
 let fake: FakeOpenRouter | undefined
 afterEach(async () => {

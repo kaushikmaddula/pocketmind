@@ -391,7 +391,7 @@ export function ftsQuery(q: string): string | undefined {
 }
 
 /** Keyword (FTS5, bm25-ranked) search over all messages, best first. */
-export function searchMessages(db: Db, q: string, limit = 20): SearchHit[] {
+export function searchMessages(db: Db, q: string, limit = 20, projectId?: string | null): SearchHit[] {
   const match = ftsQuery(q)
   if (!match) return []
   const rows = db.all<{ message_id: string; conversation_id: string; snip: string; rank: number; title: string; created_at: number }>(
@@ -400,9 +400,10 @@ export function searchMessages(db: Db, q: string, limit = 20): SearchHit[] {
      FROM messages_fts f
      JOIN messages m ON m.id = f.message_id
      JOIN conversations c ON c.id = f.conversation_id
-     WHERE messages_fts MATCH ? AND c.incognito = 0
+     WHERE messages_fts MATCH ? AND c.incognito = 0 ${projectId === undefined ? '' : 'AND c.project_id IS ?'}
      ORDER BY rank LIMIT ?`,
     match,
+    ...(projectId === undefined ? [] : [projectId]),
     Math.min(Math.max(limit, 1), 100),
   )
   // bm25 is "lower is better" and negative; flip it into a 0..1 score.

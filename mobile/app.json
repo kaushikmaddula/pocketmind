@@ -7,15 +7,25 @@
     "icon": "./assets/images/icon.png",
     "scheme": "pocketmind",
     "userInterfaceStyle": "automatic",
+    "backgroundColor": "#212121",
     "ios": {
-      "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.kaushikmaddula.pocketmind",
       "appleTeamId": "873AX79CMH",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "infoPlist": {
+        "LSApplicationQueriesSchemes": [
+          "shortcuts",
+          "whatsapp",
+          "sms",
+          "tel",
+          "mailto"
+        ],
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#0b0b0d",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -24,7 +34,7 @@
       "package": "com.kaushikmaddula.pocketmind"
     },
     "web": {
-      "output": "server",
+      "output": "single",
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
@@ -32,16 +42,109 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#208AEF",
+          "backgroundColor": "#ffffff",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 76,
+          "dark": {
+            "backgroundColor": "#212121",
+            "image": "./assets/images/splash-icon.png"
+          }
         }
-      ]
+      ],
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-mail-composer",
+      "expo-sharing",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "PocketMind uses Face ID to keep your chats private."
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "PocketMind adds events to your calendar when you ask it to.",
+          "remindersPermission": "PocketMind creates reminders when you ask it to."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PocketMind lets you attach photos to a chat.",
+          "cameraPermission": "PocketMind lets you take a photo to ask about it."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "PocketMind saves generated images to your library.",
+          "savePhotosPermission": "PocketMind saves generated images to your library.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "./plugins/with-pocketmind-native",
+      [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": true
+        }
+      ],
+      [
+        "expo-quick-actions",
+        {
+          "iosActions": [
+            {
+              "id": "new_chat",
+              "title": "New chat",
+              "icon": "symbol:square.and.pencil",
+              "params": {
+                "link": "pocketmind://chat/new"
+              }
+            },
+            {
+              "id": "ask_camera",
+              "title": "Ask with camera",
+              "icon": "symbol:camera",
+              "params": {
+                "link": "pocketmind://camera"
+              }
+            },
+            {
+              "id": "research",
+              "title": "Research",
+              "icon": "symbol:doc.text.magnifyingglass",
+              "params": {
+                "link": "pocketmind://research/new"
+              }
+            },
+            {
+              "id": "approvals",
+              "title": "Approvals",
+              "icon": "symbol:checkmark.shield",
+              "params": {
+                "link": "pocketmind://inbox"
+              }
+            }
+          ]
+        }
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true,
-      "reactCompiler": true
+      "reactCompiler": true,
+      "inlineModules": {
+        "watchedDirectories": [
+          "modules/ios-app"
+        ]
+      }
     },
-    "owner": "kaushik1004"
+    "owner": "kaushik1004",
+    "extra": {
+      "eas": {
+        "projectId": "7a9be5bb-61fe-4ec1-aca6-7e99a60b2dfc"
+      }
+    }
   }
 }

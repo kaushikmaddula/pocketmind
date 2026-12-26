@@ -40,6 +40,10 @@ export function coreRoutes(core: BrainCore): Route[] {
             'chat',
             'resume',
             'branches',
+            'project_memory',
+            ...(core.env.EXA_API_KEY?.trim() ? ['web_search', 'research'] : []),
+            'langgraph',
+            ...(core.env.POCKETMIND_TRACE_METADATA === 'true' && core.env.POCKETMIND_LANGSMITH_KEY?.trim() ? ['langsmith_metadata'] : []),
             'search',
             'attachments',
             'approvals',
@@ -149,6 +153,10 @@ export function coreRoutes(core: BrainCore): Route[] {
         const feedback: { rating: 1 | -1; reason?: string } = { rating: body.rating }
         if (typeof body.reason === 'string' && body.reason.trim()) feedback.reason = body.reason.trim().slice(0, 1000)
         updateMessage(db, msg.id, { feedback })
+        const conversation = getConversation(db, msg.conversationId)
+        // Keep a local rating but never learn a global style from a private or project-scoped reply.
+        if (!conversation || conversation.incognito || conversation.projectId || !core.settings().memoryEnabled ||
+            (conversation.assistantId && !core.agents.hooks.getAssistant?.(db, conversation.assistantId)?.memory)) return json({ ok: true })
         const updated = getMessage(db, msg.id)!
         const rctx = core.routeContext()
         for (const m of core.modules) {

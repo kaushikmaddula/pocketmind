@@ -18,6 +18,7 @@ import type {
   Tool,
 } from '../contracts'
 import { ApprovalDesk } from './approvals'
+import { getConversation } from './conversations'
 import { newId } from './ids'
 import { LOOP_HOOKS, type LoopHooks } from './loop'
 import { OpenRouterClient } from './models'
@@ -124,6 +125,7 @@ export class BrainCore {
       kv: (ns) => this.kv(ns),
       files: this.files,
       models: chargingClient(this.baseModels, this.routeLedger),
+      chargeUsage: (feature, model, usage) => this.routeLedger.charge(feature, model, usage),
       settings: () => this.settings(),
       updateSettings: (patch) => this.updateSettings(patch),
       createRun: (opts) => this.createRun(opts),
@@ -139,11 +141,18 @@ export class BrainCore {
   }
 
   /** Background run for tasks / schedules: its own id, events stream at sse(runId). */
-  createRun(opts: { taskId?: Id; conversationId?: Id; incognito?: boolean }): RunContext {
+  createRun(opts: { taskId?: Id; conversationId?: Id; assistantId?: Id; incognito?: boolean }): RunContext {
     const runId = newId()
     const kind: RunKind = opts.taskId ? 'task' : 'background'
     const signal = this.hub.create({ id: runId, kind, conversationId: opts.conversationId, taskId: opts.taskId })
-    return this.runContext({ runId, kind, signal, ...opts })
+    const conversation = opts.conversationId ? getConversation(this.db, opts.conversationId) : undefined
+    const ctx = this.runContext({ runId, kind, signal, ...opts, incognito: !!(opts.incognito || conversation?.incognito) })
+    ctx.projectId = conversation?.projectId
+    const assistantId = opts.assistantId ?? conversation?.assistantId
+    const assistant = assistantId ? this.agents.hooks.getAssistant?.(this.db, assistantId) : undefined
+    ctx.memoryDisabled = !this.settings().memoryEnabled || (!!assistantId && !assistant?.memory) || (!!opts.conversationId && !conversation)
+    ctx.assistantTools = assistant?.tools
+    return ctx
   }
 
   runContext(opts: { runId: Id; kind: RunKind; signal: AbortSignal; conversationId?: Id; taskId?: Id; incognito?: boolean }): CoreRunContext {
@@ -170,12 +179,16 @@ export class BrainCore {
       kv: (ns) => this.kv(ns),
       files: this.files,
       models: chargingClient(this.baseModels, state.ledger),
-      settings: () => this.settings(),
+      settings: () => {
+        const settings = this.settings()
+        return ctx.incognito || ctx.memoryDisabled || ctx.projectId ? { ...settings, ownerName: undefined } : settings
+      },
       runId: opts.runId,
       conversationId: opts.conversationId,
       taskId: opts.taskId,
       signal: opts.signal,
       incognito: !!opts.incognito,
+      waitUntil: (p) => { core.track(p) },
       emit,
       step(kind: StepKind, title: string, o?: { name?: string; parentId?: Id; model?: string }): StepHandle {
         const step: Step = { id: newId(), kind, title, status: 'running', startedAt: Date.now() }
@@ -254,6 +267,11 @@ export class BrainCore {
       }
       for (const t of list) {
         if (seen.has(t.name)) continue
+        // Delegated agents inherit the assistant's tool allowlist, including provider wildcards.
+        if (ctx.assistantTools?.length && !ctx.assistantTools.some((rule) =>
+          rule.endsWith('*') ? t.name.startsWith(rule.slice(0, -1)) : t.name === rule)) continue
+        if ((ctx.incognito || ctx.memoryDisabled) && ['remember', 'recall_memory', 'forget_memory', 'update_profile', 'search_chats'].includes(t.name)) continue
+        if (ctx.projectId && t.name === 'update_profile') continue
         try {
           if (t.available && !t.available(ctx)) continue
         } catch {

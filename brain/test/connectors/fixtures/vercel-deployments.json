@@ -1,0 +1,97 @@
+{
+ "deployments": [
+  {
+   "uid": "dpl_FIXTURE0",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163537806,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": "production",
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "main"
+   }
+  },
+  {
+   "uid": "dpl_FIXTURE1",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163531190,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": "production",
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "main"
+   }
+  },
+  {
+   "uid": "dpl_FIXTURE2",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163529251,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": null,
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "dev"
+   }
+  },
+  {
+   "uid": "dpl_FIXTURE3",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163426865,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": null,
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "feat/brain-core"
+   }
+  },
+  {
+   "uid": "dpl_FIXTURE4",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163247618,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": "production",
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "main"
+   }
+  },
+  {
+   "uid": "dpl_FIXTURE5",
+   "name": "project-a",
+   "projectId": "prj_project-a",
+   "url": "project-a-abc123.vercel.app",
+   "created": 1792163243964,
+   "state": "BLOCKED",
+   "readyState": "BLOCKED",
+   "target": null,
+   "errorMessage": "The deployment was blocked because Vercel couldn\u2019t find a Git account for the commit author.",
+   "meta": {
+    "githubCommitMessage": "Commit message",
+    "githubCommitRef": "dev"
+   }
+  }
+ ],
+ "pagination": {
+  "count": 6
+ }
+}

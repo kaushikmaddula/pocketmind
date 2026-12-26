@@ -105,6 +105,8 @@ export type ModelChoice = 'auto' | string
 export type Effort = 'auto' | 'quick' | 'balanced' | 'deep'
 
 export interface ChatOptions {
+  /** Explicit deep research request. Requires web search. */
+  research?: boolean
   model?: ModelChoice
   effort?: Effort
   webSearch?: 'auto' | 'on' | 'off'
@@ -310,6 +312,8 @@ export interface ModelInfo {
 export type MemoryKind = 'fact' | 'preference' | 'person' | 'project' | 'goal' | 'instruction' | 'event'
 
 export interface Memory {
+  /** If present, recall only inside this project. */
+  projectId?: Id
   id: Id
   text: string
   kind: MemoryKind

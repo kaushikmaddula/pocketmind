@@ -38,8 +38,8 @@ export function updateMessage(db: Db, id: Id, patch: Partial<Message>): void {
 }
 
 /** Keyword (FTS5) search over all messages, best first. */
-export function searchMessages(db: Db, q: string, limit?: number): SearchHit[] {
-  return conv.searchMessages(db, q, limit)
+export function searchMessages(db: Db, q: string, limit?: number, projectId?: string | null): SearchHit[] {
+  return conv.searchMessages(db, q, limit, projectId)
 }
 
 export function getAttachment(db: Db, id: Id): Attachment | undefined {

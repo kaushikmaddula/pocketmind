@@ -1,10 +1,15 @@
 import { runDurableObjectAlarm } from 'cloudflare:test'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Approval, BrainEvent, BrainSettings, DeviceAction, Message } from '../../../shared/protocol'
 import type { BrainModule } from '../../src/contracts'
 import { appendMessage, createConversation, getMessage, listMessages, searchMessages } from '../../src/core/api'
 import { recoverInterruptedRuns } from '../../src/core/chat'
 import { api, apiJson, brainStub, fakeOpenRouter, idle, readEvents, textReply, withCore, type FakeOpenRouter } from './helpers'
+
+// This suite exercises storage and streaming without the remote Workers AI binding.
+beforeEach(async () => {
+  await withCore((core) => { core.baseModels.embed = async () => [] })
+})
 
 let fake: FakeOpenRouter | undefined
 afterEach(async () => {
