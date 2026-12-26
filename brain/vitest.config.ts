@@ -36,7 +36,15 @@ export default defineConfig({
             },
           }),
         ],
-        test: { name: 'workers', include: workersInclude, testTimeout: 20_000 },
+        test: {
+          name: 'workers',
+          include: workersInclude,
+          testTimeout: 20_000,
+          // The Cloudflare pool inlines Vitest's entire warm module cache in one
+          // WebSocket message. After PDF.js loads that exceeds workerd's limit.
+          // Fetch modules individually in this pool and keep caching for Node.
+          fsModuleCache: false,
+        },
       },
       {
         test: { name: 'unit', include: ['test/**/*.test.ts'], exclude: [...workersInclude, '**/node_modules/**'], environment: 'node' },
