@@ -1,6 +1,6 @@
 /**
  * Turns artifacts into something the viewer can show: CSV → Markdown table, mermaid/chart/svg → a small
- * HTML page (libraries from jsDelivr, pinned versions), JSON → pretty text. Pure, so it's unit-tested.
+ * HTML page (charts are fully offline, Mermaid uses a pinned version), JSON → pretty text.
  */
 
 /** RFC 4180-ish CSV parser: quotes, escaped quotes, commas and newlines inside quotes. */
@@ -78,13 +78,8 @@ export function mermaidPage(source: string, colors: PageColors): string {
   )
 }
 
-/** Chart artifacts carry a Chart.js config as JSON ({ type, data, options }). */
-export function chartPage(config: string, colors: PageColors): string {
-  return shell(
-    `<canvas id="c"></canvas><div id="e" class="err"></div><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script>try{Chart.defaults.color=${JSON.stringify(colors.text)};Chart.defaults.borderColor=${JSON.stringify(colors.dark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)')};var cfg=${JSON.stringify(config).replace(/</g, '\\u003c')};new Chart(document.getElementById("c"),JSON.parse(cfg))}catch(e){document.getElementById("e").textContent="Couldn't draw the chart: "+e.message}</script>`,
-    colors,
-  )
-}
+export { chartPage, renderChart } from './chart-page'
+export { parseChart, chartRows } from './chart'
 
 export function svgPage(svg: string, colors: PageColors): string {
   // the SVG is shown as an image, so scripts inside it never run

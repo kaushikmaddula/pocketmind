@@ -18,9 +18,11 @@ describe('single model upgrades', () => {
     const db = sqliteDb()
     const kv = new SqlKv(db, 'core')
     const groups = [{ name: 'core', migrations: coreMigrations }, agents]
+    const upgrade = coreMigrations.findIndex(sql => sql.startsWith('UPDATE conversations SET model'))
+    expect(upgrade).toBeGreaterThan(0)
     // Set up the pre-upgrade database first.
     runMigrations(db, [
-      { name: 'core', migrations: coreMigrations.slice(0, -2) },
+      { name: 'core', migrations: coreMigrations.slice(0, upgrade) },
       { name: 'agents', migrations: agents.migrations.slice(0, -1) },
     ])
     const overrides = { routing: { chat: retired }, helperModel: retired, criticModel: retired, webSearchDefault, locale: 'en-GB' }
@@ -28,7 +30,7 @@ describe('single model upgrades', () => {
     db.run("INSERT INTO assistants(id, name, emoji, instructions, model, created_at, updated_at) VALUES ('a', 'Name', '', '', ?, 1, 1)", retired)
     db.run("INSERT INTO conversations(id, title, model, created_at, updated_at) VALUES ('c', 'Title', ?, 1, 1)", retired)
     db.run("INSERT INTO messages(id, conversation_id, role, text, model, status, created_at, updated_at) VALUES ('m','c','assistant','old',?,'complete',1,1)", retired)
-    expect(runMigrations(db, groups)).toHaveLength(3)
+    expect(runMigrations(db, groups)).toHaveLength(coreMigrations.length - upgrade + 1)
     expect(runMigrations(db, groups)).toEqual([])
     expect(db.one("SELECT model FROM assistants WHERE id = 'a'")).toEqual({ model: GENERATION_MODEL })
     expect(db.one("SELECT model FROM conversations WHERE id = 'c'")).toEqual({ model: GENERATION_MODEL })

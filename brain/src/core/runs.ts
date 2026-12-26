@@ -6,6 +6,7 @@
  * Text/reasoning deltas are coalesced (~100 ms) before they get a seq, which keeps SQLite writes per answer small
  * while the stream still feels live.
  */
+import { recordEvent } from './diagnostic-log'
 import type { BrainEvent, Id } from '../../../shared/protocol'
 import type { Db } from '../contracts'
 import { json, notFound, errorResponse } from './util'
@@ -97,6 +98,7 @@ export class RunHub {
   }
 
   emit(runId: Id, event: BrainEvent): void {
+    recordEvent(this.db, runId, event)
     const run = this.live.get(runId)
     if (!run || !run.open) {
       // Late event for a finished run (e.g. a slow background hook): still persist it for replay.

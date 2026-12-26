@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { router, Stack } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
+import { dailyCounts } from '@/lib/diagnostics'
 import { useKv } from '@/lib/kv'
 import { ACCESS_KEY, disconnectExtensions, enableExtensions } from '@/native/extensionAccess'
 import { registerForPush } from '@/native/push'
@@ -37,6 +38,21 @@ export default function ConnectionScreen() {
       toast('This iPhone is registered for notifications.', 'success')
     } catch { toast('Could not register. Check your connection and retry.', 'error') }
     finally { setRegistering(false) }
+  }
+  const [journal, setJournal] = useState<string>()
+  const [loadingLog, setLoadingLog] = useState(false)
+  const inspectLog = async () => {
+    if (!client || loadingLog) return
+    setLoadingLog(true)
+    try {
+      const page = await client.transport.request<{events: { at: number; kind: string; event?: string; code?: string; cause?: string; status?: string | number; stage?: string }[]}>('GET', '/diagnostics/log', {query:{limit:100}})
+      if (useConnection.getState().client !== client) return
+      const issues = page.events.filter(e => e.cause || e.code || e.status === 'error' || Number(e.status) >= 400 || /failed|invalid|disconnect|rejected|unavailable/.test(e.event ?? ''))
+      const rows = issues.slice(0,5).map(e => [new Date(e.at).toLocaleString(), e.stage ?? e.event ?? e.kind, e.cause ?? e.code ?? e.status].filter(Boolean).join(' · '))
+      const local = Object.values(dailyCounts()).reduce((n, row) => n + (row.chat_disconnect ?? 0), 0)
+      setJournal([rows.length ? 'Recent issues' : 'No issues in the latest ' + page.events.length + ' events.', ...rows, 'Disconnects on this phone in 31 days · ' + local].join('\n'))
+    } catch { setJournal('Could not load the log. Check your connection.') }
+    finally { setLoadingLog(false) }
   }
   const [provider, setProvider] = useState<string>()
   const [checking, setChecking] = useState(false)
@@ -88,6 +104,12 @@ export default function ConnectionScreen() {
         <ListRow icon="key" label="OpenRouter" description={provider ?? 'Use Check connection to validate the server key.'} />
       </ListGroup> : null}
       <Button label="Check connection" variant="secondary" icon="arrow.clockwise" loading={checking} onPress={() => void check()} />
+      {!isMock && me?.features.includes('diagnostic_log') ? (
+        <ListGroup title="Diagnostics" footer="The Brain keeps 31 days of timing, status, error categories and token counts. The diagnostic log excludes message text, audio and keys.">
+          <ListRow icon="list.bullet.clipboard" label={loadingLog ? 'Checking…' : 'Check recent issues'} onPress={() => void inspectLog()} disabled={loadingLog} />
+          {journal ? <AppText variant="caption" selectable style={{ padding: 14 }}>{journal}</AppText> : null}
+        </ListGroup>
+      ) : null}
       {changing ? (
         <View style={{ gap: 12 }}>
           <AppText variant="heading" accessibilityRole="header">
@@ -100,6 +122,7 @@ export default function ConnectionScreen() {
               useChatRuntime.getState().reset()
               qc.clear()
               setProvider(undefined)
+              setJournal(undefined)
               setChanging(false)
               toast('Switched', 'success')
               router.replace('/')

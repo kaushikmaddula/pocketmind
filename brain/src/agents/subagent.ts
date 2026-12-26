@@ -89,7 +89,7 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
       feature: `agent:${spec.role}`,
       streamToOwner: !!opts.stream,
       parentStepId: step.id,
-      maxTokens: 4000,
+      ...(spec.role === 'researcher' ? { reasoning: { enabled: false }, maxTokens: 1400 } : { maxTokens: 4000 }),
     })
     // core's loop stops "cleanly" (no throw) on budget/abort and reports it in finishReason
     if (loop.finishReason === 'cancelled' && ctx.signal.aborted) {
@@ -107,7 +107,8 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
           tools: tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })),
           toolChoice: 'none',
           feature: `agent:${spec.role}`,
-          maxTokens: 2500,
+          ...(spec.role === 'researcher' ? { reasoning: { enabled: false } } : {}),
+          maxTokens: spec.role === 'researcher' ? 1000 : 2500,
           signal,
         })
         .catch(() => undefined)

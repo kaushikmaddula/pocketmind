@@ -19,6 +19,11 @@ async function collect(it: AsyncIterable<ModelChunk>): Promise<ModelChunk[]> {
 }
 
 describe('OpenRouterClient', () => {
+  it('turns reasoning off without sending incompatible effort controls for research', async () => {
+    fake = fakeOpenRouter({ chunks: textReply('Visible text') })
+    await client().complete({ model: GENERATION_MODEL, messages: [], feature: 'research', reasoning: { enabled: false, effort: 'high', exclude: true } })
+    expect(fake.requests[0]!.reasoning).toEqual({ enabled: false })
+  })
   it('streams reasoning, citations, images and accumulated tool calls with real cost', async () => {
     fake = fakeOpenRouter({
       chunks: [

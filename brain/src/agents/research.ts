@@ -6,7 +6,8 @@ import type { Citation } from '../../../shared/protocol'
 import type { Id } from '../../../shared/protocol'
 import { publicSource, sourceLabel } from '../tools/util/exa'
 import { BrainError, type ChatMessage, type RunContext, type Usage } from '../contracts'
-import { addUsage, clip, emptyUsage, errorMessage, mapLimit } from './lib/ctx'
+import { addUsage, clip, emptyUsage, mapLimit, withOverrides } from './lib/ctx'
+import { FAST_REASONING, hasValidCitations, reportFailure, sourceDigest, within, writeReport } from './research-report'
 import { GENERATION_MODEL } from '../core/generation'
 import { eligibleQuery, startWebSession, webDisabled } from '../core/web'
 import { runAgent, type AgentRunResult } from './subagent'
@@ -103,14 +104,15 @@ export async function planResearch(ctx: RunContext, question: string, n: number)
     { role: 'user', content: question },
   ]
   try {
-    const plan = await ctx.models.json<Plan>({
+    const plan = await within(ctx.signal, 7_000, (signal) => ctx.models.json<Plan>({
       model,
       messages,
       feature: 'research',
-      maxTokens: 1200,
+      maxTokens: 800,
+      reasoning: FAST_REASONING,
       responseSchema: { name: 'research_plan', schema: PLAN_SCHEMA },
-      signal: ctx.signal,
-    })
+      signal,
+    }))
     // Never launch an agent with sensitive or duplicate terms. A wholly unusable plan falls back to
     // one search for the original, validated question instead of completing a research turn without Exa.
     const seen = new Set<string>()
@@ -131,7 +133,7 @@ export async function planResearch(ctx: RunContext, question: string, n: number)
 }
 
 /** Numbers sources across all researchers (deduped by URL) so the writer can cite [n]. */
-export function numberSources(results: AgentRunResult[]): { sources: Citation[]; byUrl: Map<string, number> } {
+export function numberSources<T extends Pick<AgentRunResult, 'citations'>>(results: T[]): { sources: Citation[]; byUrl: Map<string, number> } {
   const byUrl = new Map<string, number>()
   const sources: Citation[] = []
   const add = (c: Citation) => {
@@ -172,7 +174,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   if (webDisabled(ctx)) return unavailable('Web search is off. Turn on Web to run Exa research.')
   const original = eligibleQuery(ctx, opts.question)
   if (!original) return unavailable('Exa research was skipped for privacy. Use a public question without personal details or attachments.')
-  startWebSession(ctx, original)
+  const session = startWebSession(ctx, original)
   if (!ctx.tools().some((tool) => tool.name === 'web_search')) {
     return unavailable('Exa research is unavailable. Check the EXA_API_KEY secret on the Brain. No other search provider was used.')
   }
@@ -186,27 +188,40 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   // 2. Ground each angle up front. Never expose extra search or fetch tools to these passes.
   const group = ctx.step('agent', plan.questions.length === 1 ? 'Researching one angle' : `Researching ${plan.questions.length} angles`, { name: 'research', parentId: opts.parentStepId })
   const settled = await mapLimit(plan.questions, 2, (q) =>
-    runAgent(
+    within(ctx.signal, 19_000, (signal) => runAgent(
       {
         role: 'researcher',
         task: q.question,
-        context: `Overall question from the owner: ${opts.question}${q.why ? `\nWhy this angle matters: ${q.why}` : ''}`,
+        context: `Only use the supplied Exa excerpts. Summarize the relevant facts and gaps in up to five bullets. Overall question: ${opts.question}${q.why ? `\nWhy this angle matters: ${q.why}` : ''}`,
         // ground() retrieves Exa evidence even when no follow-up tools are offered.
         tools: [],
         maxSteps: 1,
         budgetUsd: 0.04,
         parentStepId: group.id,
       },
-      ctx,
+      withOverrides(ctx, { signal }),
       { publicQuery: q.question },
-    ),
+    )),
   )
   if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('cancelled')
-  const results = settled.flatMap((r, i) => r.status === 'fulfilled' ? [{ ...r.value, question: plan.questions[i]?.question ?? '' }] : [])
+  // A researcher can stall or fail after its search succeeded. Recover the already retrieved
+  // citations in that case, without waiting for a still-pending search or paying for a second lookup.
+  const results = await Promise.all(settled.map(async (r, i) => {
+    const question = plan.questions[i]!.question
+    const value = r.status === 'fulfilled' ? r.value : undefined
+    const lookup = session.results.get(question.toLowerCase())
+    const evidence = lookup ? await Promise.race([lookup, Promise.resolve(undefined)]).catch(() => undefined) : undefined
+    const citations = value?.citations.length ? value.citations : evidence?.citations ?? []
+    const usable = !value?.stopped && value?.loop?.finishReason === 'stop' && !!value.text.trim()
+    return {
+      question, citations, text: usable ? value!.text : '', costUsd: value?.costUsd ?? 0,
+      steps: value?.loop?.steps ?? 1,
+    }
+  }))
   const researchCost = results.reduce((sum, r) => sum + r.costUsd, 0)
   usage = addUsage(usage, { inputTokens: 0, outputTokens: 0, costUsd: researchCost })
-  calls += results.reduce((n, r) => n + (r.loop?.steps ?? 1), 0)
-  const okCount = results.filter((r) => !r.stopped && r.citations.length).length
+  calls += results.reduce((n, r) => n + r.steps, 0)
+  const okCount = results.filter((r) => r.text && r.citations.length).length
   group.update({ costUsd: researchCost })
   if (!okCount) group.fail('No researcher finished')
   else group.done(`${okCount}/${plan.questions.length} finished`)
@@ -215,14 +230,12 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   if (!sources.length) {
     return unavailable('Research stopped without any verified Exa sources. Try a more specific question or check Exa availability.', plan.questions.map((q) => q.question))
   }
-  const findingsOut = results.map((r) => ({ question: r.question, text: r.citations.length ? r.text : 'No verified sources for this angle.' }))
+  const findingsOut = results.map((r) => ({ question: r.question, text: !r.citations.length ? 'No verified sources for this angle.' : r.text || 'Use the retrieved Exa excerpts directly for this angle.' }))
   const findings = findingsOut
-    .map((r, i) => `## Angle ${i + 1}: ${r.question}\n${clip(r.text, 6000)}`)
+    .map((r, i) => `## Angle ${i + 1}: ${r.question}\n${clip(r.text, 2200)}`)
     .join('\n\n')
 
   // 3. writer, streamed
-  const writerModel = GENERATION_MODEL
-  const writeStep = ctx.step('agent', 'Writing the cited answer', { name: 'writer', parentId: opts.parentStepId, model: writerModel })
   const messages: ChatMessage[] = [
     ...(opts.system ?? []),
     {
@@ -232,45 +245,24 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
     },
     { role: 'user', content: writerPrompt(opts.question, findings, sources, plan.answerShape) },
   ]
-  let text = ''
-  let writerUsage: Usage | undefined
-  let finalModel: string = writerModel
-  const issues: string[] = []
-  try {
-    for await (const chunk of ctx.models.stream({ model: writerModel, messages, feature: 'research', maxTokens: 6000, signal: ctx.signal })) {
-      if (chunk.type === 'text') {
-        text += chunk.delta
-        if (opts.stream) ctx.emit({ type: 'text', delta: chunk.delta })
-      } else if (chunk.type === 'usage') {
-        writerUsage = chunk.usage
-        finalModel = chunk.model || writerModel
-      }
-    }
-  } catch (err) {
-    if (ctx.signal.aborted || !(err instanceof BrainError) || !['provider_error', 'rate_limited'].includes(err.code)) throw err
-    // Do not present a partial stream or unreviewed agent output as a finished report.
-    text = ''
-  }
-  calls++
-  // ctx.models charges the budget itself; we only total it for the step/task
-  if (writerUsage) usage = addUsage(usage, writerUsage)
-  writeStep.update({ costUsd: writerUsage?.costUsd })
-  if (text.trim()) writeStep.done(`${text.length.toLocaleString('en-IN')} characters, ${sources.length} sources`)
-  else {
-    issues.push('The final report could not be completed.')
-    writeStep.fail(issues[0]!)
-  }
+  const report = await writeReport(ctx, { ...opts, messages, sources })
+  let text = report.text
+  usage = addUsage(usage, report.usage)
+  calls += report.calls
+  const issues: string[] = text ? [] : [`Writer failed (${report.failures.join(' → ')}).`]
 
   // 4. critic
   if (text.trim()) {
     const criticModel = GENERATION_MODEL
     const check = ctx.step('check', 'Checking the answer against the sources', { parentId: opts.parentStepId, model: criticModel })
     try {
-      const verdict = await ctx.models.json<{ ok: boolean; issues: string[]; revised?: string }>({
+      calls++
+      const verdict = await within(ctx.signal, 22_000, (signal) => ctx.models.json<{ ok: boolean; issues: string[]; revised?: string }>({
         model: criticModel,
         feature: 'critic',
-        maxTokens: 6000,
-        signal: ctx.signal,
+        maxTokens: 3200,
+        reasoning: FAST_REASONING,
+        signal,
         responseSchema: { name: 'research_check', schema: CRITIC_SCHEMA },
         messages: [
           {
@@ -284,26 +276,34 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
           },
           { role: 'user', content: `${writerPrompt(opts.question, findings, sources)}\n\n# Answer to check\n${text}` },
         ],
-      })
-      calls++
-      issues.push(...(verdict.issues ?? []).filter(Boolean))
-      if (!verdict.ok && verdict.revised && verdict.revised.trim().length > text.length * 0.5) {
+      }))
+      if (typeof verdict.ok !== 'boolean') throw new Error('Missing verdict')
+      const notes = Array.isArray(verdict.issues) ? verdict.issues.filter((item) => typeof item === 'string' && item.trim()) : []
+      issues.push(...notes)
+      if (verdict.ok) check.done('No material issues')
+      else if (typeof verdict.revised === 'string' && hasValidCitations(verdict.revised, sources.length)) {
         text = verdict.revised
         if (opts.stream) ctx.emit({ type: 'replace', text })
-        check.done(`Fixed ${issues.length} issue(s):\n${issues.map((i) => `- ${i}`).join('\n')}`)
+        check.done('Revised the answer against the numbered sources.')
       } else {
-        check.done(issues.length && !verdict.ok ? issues.map((i) => `- ${i}`).join('\n') : 'No material issues')
+        issues.push('The source check found unresolved issues.')
+        check.fail('Could not verify the answer. Showing Exa sources.')
+        text = ''
       }
     } catch (err) {
       if (ctx.signal.aborted) throw err
-      check.fail(`Check skipped: ${errorMessage(err)}`)
+      const category = reportFailure(err)
+      issues.push(`Source check incomplete (${category}).`)
+      check.fail(issues.at(-1)!)
+      text = '**Source check incomplete.** The draft below has not passed a separate review.\n\n' + text
+      if (opts.stream) ctx.emit({ type: 'replace', text })
     }
   }
 
   if (!text.trim()) {
-    text = `**Report incomplete.** Exa found ${sources.length === 1 ? 'one source' : sources.length + ' sources'}, but DeepSeek couldn’t finish the answer. **Next step** — open the sources below or retry the question.`
+    text = sourceDigest(sources)
     if (opts.stream) ctx.emit({ type: 'replace', text })
   }
   if (sources.length && opts.stream) ctx.emit({ type: 'citations', citations: sources })
-  return { text, citations: sources, usage, model: finalModel, steps: calls, questions: plan.questions.map((q) => q.question), issues, findings: findingsOut }
+  return { text, citations: sources, usage, model: GENERATION_MODEL, steps: calls, questions: plan.questions.map((q) => q.question), issues, findings: findingsOut }
 }

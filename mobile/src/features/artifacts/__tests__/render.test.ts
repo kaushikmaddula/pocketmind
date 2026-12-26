@@ -24,9 +24,9 @@ describe('artifact rendering', () => {
 
   it('escapes mermaid source and embeds chart config safely', () => {
     expect(mermaidPage('A-->B<script>', colors)).toContain('A--&gt;B&lt;script&gt;')
-    const page = chartPage('{"type":"bar","data":{"labels":["</script>"]}}', colors)
-    // only the two real closing tags; the one inside the config is escaped
-    expect(page.split('</script>').length - 1).toBe(2)
+    const page = chartPage('{"type":"bar","data":{"labels":["</script>"],"datasets":[{"data":[2]}]}}', colors)
+    expect(page).toContain('&lt;/script&gt;')
+    expect(page).not.toContain('</script>')
     expect(svgPage('<svg onload="x()"></svg>', colors)).toContain('data:image/svg+xml')
   })
 })

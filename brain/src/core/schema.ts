@@ -80,4 +80,7 @@ export const coreMigrations: string[] = [
   `UPDATE kv SET value = json_set(json_remove(value, '$.routing', '$.helperModel', '$.criticModel'),
      '$.webSearchDefault', CASE WHEN json_extract(value, '$.webSearchDefault') = 'off' THEN 'off' ELSE 'on' END)
      WHERE ns = 'core' AND key = 'settings' AND json_valid(value)`,
+  `CREATE TABLE IF NOT EXISTS diagnostic_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, run TEXT, fields TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS diagnostic_age ON diagnostic_log (at)`,
 ]

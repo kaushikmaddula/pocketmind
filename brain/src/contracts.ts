@@ -132,7 +132,7 @@ export interface ModelRequest {
   tools?: ToolSpec[]
   toolChoice?: 'auto' | 'none' | 'required' | { type: 'function'; function: { name: string } }
   /** OpenRouter unified reasoning control */
-  reasoning?: { effort?: 'minimal' | 'low' | 'medium' | 'high'; exclude?: boolean; maxTokens?: number }
+  reasoning?: { enabled?: boolean; effort?: 'minimal' | 'low' | 'medium' | 'high'; exclude?: boolean; maxTokens?: number }
   maxTokens?: number
   temperature?: number
   /** Legacy field. Provider plugins are rejected by the single-model client. */

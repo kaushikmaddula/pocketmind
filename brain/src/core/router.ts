@@ -1,4 +1,5 @@
 /** Tiny path router: `/v1/things/:id` params, method matching, 404 vs 405, JSON errors. */
+import { recordRequest } from './diagnostic-log'
 import { BrainError, type Route, type RouteContext } from '../contracts'
 import { errorResponse } from './util'
 
@@ -43,12 +44,16 @@ export class Router {
     const m = this.match(req.method, url.pathname)
     if (m === undefined) return errorResponse(new BrainError('not_found', `No route for ${url.pathname}`, false, 404))
     if (m === 'method') return errorResponse(new BrainError('bad_request', `${req.method} is not allowed on ${url.pathname}`, false, 405))
+    const start = Date.now()
+    let res: Response
     try {
-      return await m.route.handler(req, m.params, ctx)
+      res = await m.route.handler(req, m.params, ctx)
     } catch (err) {
-      if (!(err instanceof BrainError)) console.error('route error', url.pathname, err)
-      return errorResponse(err)
+      if (!(err instanceof BrainError)) console.error('route error', m.route.path)
+      res = errorResponse(err)
     }
+    recordRequest(ctx.db, m.route.path, m.route.method, res.status, Date.now() - start)
+    return res
   }
 }
 

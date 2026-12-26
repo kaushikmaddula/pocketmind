@@ -20,6 +20,8 @@
           "tel",
           "mailto"
         ],
+        "NSMicrophoneUsageDescription": "Tap the microphone to dictate a message. PocketMind stops recording when you finish or leave the app.",
+        "NSSpeechRecognitionUsageDescription": "Turn speech into an editable draft on this iPhone. Only send the message when you are ready.",
         "ITSAppUsesNonExemptEncryption": false
       },
       "privacyManifests": {

@@ -271,7 +271,10 @@ export class OpenRouterClient implements ModelClient {
       body.tools = req.tools
       if (req.toolChoice) body.tool_choice = req.toolChoice
     }
-    if (req.reasoning) {
+    if (req.reasoning?.enabled === false) {
+      // “exclude” only hides reasoning. Disable it for synthesis to leave room for visible output.
+      body.reasoning = { enabled: false }
+    } else if (req.reasoning) {
       const r: Json = {}
       if (req.reasoning.effort) r.effort = req.reasoning.effort
       if (req.reasoning.maxTokens) r.max_tokens = req.reasoning.maxTokens

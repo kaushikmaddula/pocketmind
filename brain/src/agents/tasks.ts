@@ -192,6 +192,7 @@ export function reapInterrupted(db: Db, now: number): void {
 // ───────────── running ─────────────
 
 export interface TaskOutput {
+  incomplete?: boolean
   text: string
   citations?: Citation[]
   artifacts?: Task['artifacts']
@@ -276,11 +277,14 @@ export function startTask(rc: RouteContext, task: TaskRow, runner: TaskRunner): 
     try {
       const out = await runner(ctx, task)
       const finishedAt = now()
-      updateTask(rc.db, task.id, { status: 'done', result: out.text, citations: out.citations ?? [], artifacts: out.artifacts ?? [], costUsd: out.costUsd, steps: steps(), finishedAt }, finishedAt)
+      out.incomplete = task.kind === 'research' && (!out.citations?.length || steps().some(s => s.status === 'error' &&
+        (s.name === 'writer' || (s.kind === 'check' && s.detail === 'Could not verify the answer. Showing Exa sources.'))))
+      const problem = out.incomplete ? 'Research could not produce a complete answer.' : undefined
+      updateTask(rc.db, task.id, { status: problem ? 'error' : 'done', error: problem, result: out.text, citations: out.citations ?? [], artifacts: out.artifacts ?? [], costUsd: out.costUsd, steps: steps(), finishedAt }, finishedAt)
       const message = postResult(rc, task, out)
       run.emit({ type: 'done', message: message ?? syntheticMessage(task, out, finishedAt) })
       if (out.notify !== null && task.options.notify !== false) {
-        const n = out.notify ?? { title: `Done: ${clip(task.title, 60)}`, body: clip(out.text.replace(/[#*_`>]/g, '').replace(/\s+/g, ' '), 180) }
+        const n = problem ? { title: 'Research needs attention', body: problem } : out.notify ?? { title: `Done: ${clip(task.title, 60)}`, body: clip(out.text.replace(/[#*_`>]/g, '').replace(/\s+/g, ' '), 180) }
         await run.notify(n.title, n.body, { kind: 'task', taskId: task.id, ...(task.conversationId ? { conversationId: task.conversationId } : {}) }).catch(() => {})
       }
     } catch (err) {
@@ -308,7 +312,7 @@ function syntheticMessage(task: TaskRow, out: TaskOutput, at: number) {
     citations: out.citations,
     artifacts: out.artifacts,
     model: out.model,
-    status: 'complete' as const,
+    status: out.incomplete ? 'error' as const : 'complete' as const,
     createdAt: at,
   }
 }
@@ -326,7 +330,7 @@ function postResult(rc: RouteContext, task: TaskRow, out: TaskOutput) {
       steps: getTask(rc.db, task.id)?.steps,
       model: out.model,
       usage: { inputTokens: 0, outputTokens: 0, costUsd: out.costUsd },
-      status: 'complete',
+      status: out.incomplete ? 'error' : 'complete',
     })
   } catch (err) {
     console.warn('could not post task result to chat', errorMessage(err))

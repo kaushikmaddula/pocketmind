@@ -20,6 +20,7 @@ import { getCache, type QueuedSend } from '@/cache/db'
 import { FLASH_MODEL } from '@/features/models/flash'
 import { useDeviceActions } from '@/features/device-actions/store'
 import { saveExtras } from './message-extras'
+import { logDiagnostic } from '@/lib/diagnostics'
 import { newId } from '@/lib/id'
 import { useConnection } from '@/state/connection'
 import { useNetwork } from '@/state/network'
@@ -134,6 +135,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
     const entry = get().live[key]
     if (!entry) return
     const { turn } = entry
+    logDiagnostic(turn.message.status === 'error' ? 'chat_failed' : 'chat_finish')
     const conversationId = turn.conversationId
     const cache = getCache()
     const toSave: Message[] = []
@@ -181,6 +183,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
       let stream: AsyncIterable<StreamEvent>
       if (mode === 'resume' && entry0.turn.runId) {
         patch(key, { phase: 'reconnecting', error: undefined })
+        if (attempt <= 1) logDiagnostic('chat_resume')
         stream = client().runEvents(entry0.turn.runId, entry0.turn.seq, controller.signal)
       } else {
         let attachmentIds = entry0.uploadedIds ?? entry0.request.attachmentIds ?? []
@@ -222,6 +225,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
       await new Promise((r) => setTimeout(r, 0))
       const entry = get().live[key]
       if (entry && !entry.turn.finished) {
+        if (!attempt) logDiagnostic('chat_disconnect')
         // stream closed without done/error: treat as a break and resume
         if (entry.turn.runId) {
           patch(key, { phase: 'reconnecting' })
@@ -234,6 +238,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
       if (controller.signal.aborted) return
       const e = toBrainError(err)
       if (e.code === 'aborted') return
+      if (!attempt) logDiagnostic(e.code === 'offline' || e.code === 'network' ? 'chat_disconnect' : 'chat_rejected')
       const entry = get().live[key]
       if (!entry) return
       if (entry.turn.runId && !entry.turn.finished && (e.code === 'network' || e.code === 'offline')) {
@@ -280,6 +285,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
         })
         .catch(() => {})
     }
+    logDiagnostic('chat_queued')
     patch(key, { phase: 'queued', error: undefined })
   }
 
@@ -288,6 +294,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
     aliases: {},
 
     async send(input) {
+      logDiagnostic(input.regenerateMessageId ? 'chat_retry' : 'chat_send')
       const key = input.key && input.key !== 'new' ? input.key : newId('local-')
       const clientRequestId = newId('req-')
       const now = Date.now()
@@ -338,6 +345,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
     },
 
     async retry(key) {
+      logDiagnostic('chat_retry')
       const entry = get().live[key]
       if (!entry) return
       if (entry.turn.runId && !entry.turn.finished) return void consume(key, 'resume')

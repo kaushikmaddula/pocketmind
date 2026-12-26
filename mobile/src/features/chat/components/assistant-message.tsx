@@ -51,7 +51,10 @@ export const AssistantMessage = memo(function AssistantMessage({ message, stream
   const approvals = live?.approvals.length ? live.approvals : stored.approvals
   const deviceActions = live?.deviceActions.length ? live.deviceActions : stored.deviceActions
   const [rated, setRated] = useState<1 | -1 | undefined>(message.feedback?.rating)
-  const text = message.text
+  const oldFailure = message.text.startsWith('**Report incomplete.** Exa found') && message.steps?.some(s => s.name === 'writer' && s.status === 'error')
+  const text = oldFailure ? '**Sources saved.** The earlier run stopped before it could write the answer.' : message.text
+  const research = message.steps?.some(s => s.name === 'writer' || s.name === 'research')
+  const retryLabel = research ? 'Retry research' : 'Retry'
   const steps = message.steps ?? []
   const images = message.images ?? []
   const artifacts = message.artifacts ?? []
@@ -100,6 +103,10 @@ export const AssistantMessage = memo(function AssistantMessage({ message, stream
       {deviceActions.map((a) => (
         <DeviceActionCard key={a.id} action={a} />
       ))}
+      {ready && canRegenerate ? (
+        <Button label={retryLabel} variant={oldFailure || message.status === 'error' ? 'primary' : 'secondary'} icon="arrow.clockwise"
+          style={{ alignSelf: 'flex-start', marginTop: 10 }} onPress={() => actions.regenerate(message)} />
+      ) : null}
       {!streaming && message.citations?.length ? <Sources citations={message.citations} /> : null}
 
       {message.status === 'error' ? (
@@ -110,14 +117,12 @@ export const AssistantMessage = memo(function AssistantMessage({ message, stream
               {message.error ? errorCopy(new BrainError(message.error.code, message.error.message)) : 'The reply failed.'}
             </AppText>
           </View>
-          {canRegenerate ? <Button label="Try again" size="sm" variant="secondary" icon="arrow.clockwise" style={{ alignSelf: 'flex-start' }} onPress={() => actions.regenerate(message)} /> : null}
         </View>
       ) : null}
 
       {ready && message.status !== 'error' ? (
         <Animated.View entering={FadeIn.duration(200)} style={{ flexDirection: 'row', alignItems: 'center', marginTop: 4, marginLeft: -10, minHeight: 40 }}>
           {text ? <IconButton label="Copy" icon="doc.on.doc" size="sm" color={c.muted} onPress={() => actions.copy(text)} /> : null}
-          {canRegenerate ? <IconButton label="Regenerate" icon="arrow.clockwise" size="sm" color={c.muted} onPress={() => actions.regenerate(message)} /> : null}
           {actions.canLearn ? <IconButton label={rated === 1 ? 'Rated good' : 'Good answer'} icon={rated === 1 ? 'hand.thumbsup.fill' : 'hand.thumbsup'} size="sm" color={rated === 1 ? c.text : c.muted} onPress={() => rate(1)} accessibilityState={{ selected: rated === 1 }} /> : null}
           {actions.canLearn ? <IconButton label={rated === -1 ? 'Rated bad' : 'Bad answer'} icon={rated === -1 ? 'hand.thumbsdown.fill' : 'hand.thumbsdown'} size="sm" color={rated === -1 ? c.text : c.muted} onPress={() => rate(-1)} accessibilityState={{ selected: rated === -1 }} /> : null}
           {text || actions.canBranch ? <IconButton label="More actions" icon="ellipsis" size="sm" color={c.muted} onPress={more} /> : null}

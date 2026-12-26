@@ -1,4 +1,5 @@
 /** Core HTTP routes (see shared/protocol.ts for the contract). Module routes are merged in by the DO. */
+import { diagnosticLog, recordMobile } from './diagnostic-log'
 import { GENERATION_MODEL } from './generation'
 import type { MeResponse } from '../../../shared/protocol'
 import { PROTOCOL_VERSION } from '../../../shared/protocol'
@@ -41,6 +42,7 @@ export function coreRoutes(core: BrainCore): Route[] {
           features: [
             'chat',
             'single_model',
+            'diagnostic_log',
             'resume',
             'branches',
             'project_memory',
@@ -198,6 +200,17 @@ export function coreRoutes(core: BrainCore): Route[] {
       },
     },
     { method: 'GET', path: '/v1/models', handler: async () => json({ models: (await core.baseModels.catalog()).filter((m) => m.id === GENERATION_MODEL) }) },
+    {
+      method: 'GET', path: '/v1/diagnostics/log',
+      handler: req => json(diagnosticLog(db, Number(q(req, 'before') ?? Number.MAX_SAFE_INTEGER), Number(q(req, 'limit') ?? 100))),
+    },
+    {
+      method: 'POST', path: '/v1/diagnostics/log',
+      handler: async req => {
+        recordMobile(db, await readJson(req))
+        return json({ ok: true })
+      },
+    },
     { method: 'GET', path: '/v1/diagnostics', handler: async () => json(await diagnostics(core)) },
 
     // ── settings + usage

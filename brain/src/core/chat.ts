@@ -273,7 +273,7 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
     ctx.assistantTools = input.assistant?.tools
     ctx.memoryDisabled = !ctx.settings().memoryEnabled || (!!input.options.assistantId && !input.assistant?.memory)
     plan = await core.harness.hooks.planTurn(input, ctx)
-    const route = ctx.step('route', `Using ${plan.model}`, { model: plan.model })
+    const route = ctx.step('route', 'DeepSeek Flash', { model: plan.model })
     ctx.emit({ type: 'route', model: plan.model, effort: plan.effort, reason: plan.reason })
     route.done(plan.reason)
 
@@ -300,7 +300,8 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
     }
 
     let text = result.text
-    if (plan.verify && result.finishReason !== 'cancelled' && result.finishReason !== 'budget_exceeded' && text.trim()) {
+    // Deep research already verifies against the collected evidence in its own critic step.
+    if (plan.delegate !== 'research' && plan.verify && result.finishReason !== 'cancelled' && result.finishReason !== 'budget_exceeded' && text.trim()) {
       const check = ctx.step('check', 'Checking the answer', { model: GENERATION_MODEL })
       try {
         const v = await core.harness.hooks.verify(input, plan, result, ctx)
@@ -320,6 +321,16 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
     else if (result.finishReason === 'budget_exceeded') {
       status = 'error'
       error = { code: 'budget_exceeded', message: budgetMessage(ctx) }
+    }
+    if (plan.delegate === 'research' && status === 'complete') {
+      const writerFailed = [...ctx.state.steps.values()].some(s => s.status === 'error' &&
+        (s.name === 'writer' || (s.kind === 'check' && s.detail === 'Could not verify the answer. Showing Exa sources.')))
+      if (writerFailed || !result.citations.length) {
+        status = 'error'
+        error = writerFailed
+          ? { code: 'provider_error', message: 'Only source notes are available. Retry to generate a full answer.' }
+          : { code: 'tool_error', message: 'No verified sources were available for this report.' }
+      }
     }
     if (!text.trim() && status === 'complete' && !result.imageIds.length) {
       text = result.finishReason === 'max_steps' ? 'I ran out of steps before finishing. Ask me to continue.' : ''

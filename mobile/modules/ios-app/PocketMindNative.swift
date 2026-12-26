@@ -43,12 +43,25 @@ private final class PMStreamRegistry: @unchecked Sendable {
 }
 
 final class PocketMindNative: Module {
+  private let dictation = PMDictation()
   private let streams = PMStreamRegistry()
 
   func definition() -> ModuleDefinition {
     Name("PocketMindNative")
 
-    Events("onDeviceModelText", "onApprovalHandled")
+    Events("onDeviceModelText", "onApprovalHandled", "onDictation")
+
+    Function("startDictation") { (id: String) in
+      DispatchQueue.main.async { [weak self] in
+        self?.dictation.begin(id) { [weak self] event in self?.sendEvent("onDictation", event) }
+      }
+    }
+    Function("stopDictation") { (id: String, discard: Bool) in
+      DispatchQueue.main.async { [weak self] in self?.dictation.stop(id, discard: discard) }
+    }
+    OnDestroy { [dictation = self.dictation] in
+      DispatchQueue.main.async { dictation.finish("cancelled") }
+    }
 
     OnCreate { [weak self] in
       PMNotificationActions.shared.install()

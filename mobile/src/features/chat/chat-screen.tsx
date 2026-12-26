@@ -1,10 +1,11 @@
 import type { Message } from '@shared/protocol'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
-import { router, useNavigation } from 'expo-router'
+import { router, useIsFocused, useNavigation } from 'expo-router'
+import { useDrawerStatus } from 'expo-router/drawer'
 import { DrawerActions } from 'expo-router/react-navigation'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Keyboard, Pressable, Share, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native'
+import { AppState, FlatList, Keyboard, Pressable, Share, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native'
 import { KeyboardChatScrollView, KeyboardStickyView, useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -17,6 +18,7 @@ import { AppText } from '@/components/text'
 import { toast } from '@/components/toast'
 import { FLASH_LABEL, FLASH_MODEL } from '@/features/models/flash'
 import { getClient, useConnection } from '@/state/connection'
+import { useLock } from '@/state/lock'
 import { useOnline } from '@/state/network'
 import { alpha, useTheme } from '@/theme'
 import { AssistantMessage } from './components/assistant-message'
@@ -24,7 +26,9 @@ import { Composer, type ComposerHandle, type NativeDraft } from './components/co
 import { EmptyChat, openSourceSearch } from './components/empty-chat'
 import { UserMessage } from './components/user-message'
 import { chatCapabilities, toChatOptions, useComposer, useComposerOptions } from './composer-store'
+import { muteLiveVoice, startLiveReply, useLiveVoice } from './live-voice'
 import type { MessageActions } from './message-actions'
+import { stopReading } from './read-aloud'
 import { isBusy, isLocalKey, mergeMessages, useChatRuntime } from './runtime'
 import { useViewer } from './viewer-store'
 
@@ -60,6 +64,12 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
   const insets = useSafeAreaInsets()
   const keyboardVisible = useKeyboardState((state) => state.isVisible)
   const navigation = useNavigation()
+  const focused = useIsFocused()
+  const drawerOpen = useDrawerStatus() === 'open'
+  const locked = useLock(s => s.locked)
+  const protectedScreen = useLock((s) => s.covered || s.locked)
+  const liveVoice = useLiveVoice((s) => s.enabled)
+  const narration = useRef<ReturnType<typeof startLiveReply>>(undefined)
   const online = useOnline()
   const list = useRef<FlatList<Message>>(null)
   const composer = useRef<ComposerHandle | null>(null)
@@ -92,6 +102,28 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
   const project = projects.data?.find((p) => p.id === currentProjectId)
   const memoryOff = !!(conversation?.incognito || options.incognito || entry?.request.options?.incognito)
   const canSaveMemory = !memoryOff && !!conversation && (!currentProjectId || capabilities.projectMemory)
+  const voiceVisible = focused && !drawerOpen && !protectedScreen && !memoryOff
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') muteLiveVoice()
+    })
+    return () => {
+      sub.remove()
+      muteLiveVoice()
+    }
+  }, [])
+  useEffect(() => {
+    if (!voiceVisible) muteLiveVoice()
+  }, [voiceVisible])
+  useEffect(() => {
+    if (!liveVoice || !voiceVisible) {
+      narration.current = undefined
+      return
+    }
+    narration.current?.update(entry)
+    if (entry?.turn.finished) narration.current = undefined
+  }, [entry, liveVoice, voiceVisible])
 
   // a local chat got its real id from the Brain: follow it without remounting
   useEffect(() => {
@@ -126,11 +158,28 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
   }, [])
 
   const send = useCallback(
-    async (text: string, files: UploadFile[], extra: { editMessageId?: string; regenerateMessageId?: string } = {}) => {
+    async (text: string, files: UploadFile[], extra: { editMessageId?: string; regenerateMessageId?: string } = {}, retryResearch = false) => {
       const opts = useComposer.getState().get(id)
-      const turnOptions = toChatOptions({ ...opts, incognito: memoryOff, projectId: currentProjectId }, searchDefault)
+      if (retryResearch && (!capabilities.research || (opts.webSearch ?? searchDefault) === 'off')) {
+        toast('Turn on Exa to retry this research.', 'error')
+        return
+      }
+      const turnOptions = toChatOptions({ ...opts, research: retryResearch || opts.research, incognito: memoryOff, projectId: currentProjectId }, searchDefault)
       if (!capabilities.search) turnOptions.webSearch = 'off'
-      const key = await runtime().send({ key: isNew ? undefined : id, text, files, options: turnOptions, ...extra })
+      const speech = startLiveReply(!voiceVisible)
+      narration.current = speech
+      let key: string
+      try {
+        key = await runtime().send({ key: isNew ? undefined : id, text, files, options: turnOptions, ...extra })
+      } catch (error) {
+        speech?.cancel()
+        toast(errorCopy(error), 'error')
+        return
+      }
+      if (speech && narration.current === speech) {
+        const latest = runtime()
+        speech.bind(latest.live[latest.aliases[key] ?? key])
+      }
       if (key !== id) {
         useComposer.getState().move(id, key)
         onKeyChange(key)
@@ -138,11 +187,14 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       atEnd.current = true
       scrollToEnd()
     },
-    [id, isNew, onKeyChange, runtime, scrollToEnd, memoryOff, currentProjectId, capabilities.search, searchDefault],
+    [id, isNew, onKeyChange, runtime, scrollToEnd, memoryOff, currentProjectId, capabilities.search, capabilities.research, searchDefault, voiceVisible],
   )
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
-  const lastAssistantId = [...messages].reverse().find((m) => m.role === 'assistant')?.id
+  const latestAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+  const canRegenerate = !busy && !isNew && entry?.phase !== 'queued' && !!lastUser && !!latestAssistant &&
+    !latestAssistant.id.startsWith('pending-') && latestAssistant.id === messages.at(-1)?.id &&
+    (!latestAssistant.parentId || latestAssistant.parentId === lastUser.id)
 
   const actions: MessageActions = useMemo(
     () => ({
@@ -161,8 +213,9 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       canBranch: !!conversation,
       regenerate: (message) => {
         const prevUser = messages.slice(0, messages.findIndex((m) => m.id === message.id)).reverse().find((m) => m.role === 'user')
-        if (!prevUser) return
-        void send(prevUser.text, [], { regenerateMessageId: message.id })
+        if (!prevUser || isBusy(runtime().live[id])) return
+        const research = message.steps?.some(step => step.name === 'writer' || step.name === 'research')
+        void send(prevUser.text, [], { regenerateMessageId: message.id }, !!research)
       },
       editAndResend: (message, text) => void send(text, [], { editMessageId: message.id }),
       branch: async (message) => {
@@ -222,7 +275,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
     if (jump !== showJump) setShowJump(jump)
   }
 
-  const subtitle = [assistant?.name, project?.name, memoryOff ? 'Memory off' : '', demo ? 'Demo' : ''].filter(Boolean).join(' · ')
+  const subtitle = [liveVoice && !memoryOff ? 'Live voice' : '', assistant?.name, project?.name, memoryOff ? 'Memory off' : '', demo ? 'Demo' : ''].filter(Boolean).join(' · ')
   const chooseAssistant = () => showMenu([
     { label: 'No assistant', onPress: () => setOptions(id, { assistantId: undefined }) },
     ...(assistants.data ?? []).map((a) => ({
@@ -233,6 +286,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
 
   const canToggle = id === 'new' && !messages.length && !busy
   const toggleMemory = () => {
+    if (!memoryOff) muteLiveVoice()
     void Haptics.selectionAsync()
     setOptions(id, { incognito: !memoryOff, webSearch: options.webSearch === 'off' ? 'off' : undefined, research: false })
   }
@@ -314,6 +368,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
             icon="sidebar.left"
             iconSize={22}
             onPress={() => {
+              muteLiveVoice()
               Keyboard.dismiss()
               navigation.dispatch(DrawerActions.openDrawer())
             }}
@@ -324,6 +379,16 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
             </AppText>
             {subtitle ? <AppText variant="small" color="muted" numberOfLines={1} maxFontSizeMultiplier={1.4}>{subtitle}</AppText> : null}
           </View>
+          {!memoryOff ? (
+            <IconButton
+              label={liveVoice ? 'Mute live voice' : 'Turn on live voice'}
+              icon={liveVoice ? 'speaker.wave.2.fill' : 'speaker.slash'}
+              color={liveVoice ? c.accent : c.text}
+              accessibilityState={{ selected: liveVoice }}
+              accessibilityHint="Read new replies aloud, one sentence at a time."
+              onPress={useLiveVoice.getState().toggle}
+            />
+          ) : null}
           <IconButton label="Search web sources" icon="magnifyingglass" onPress={openSourceSearch} />
           {canToggle ? (
             <IconButton
@@ -406,7 +471,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
                 message={item}
                 streaming={isLive && !entry!.turn.finished}
                 live={isLive ? { approvals: entry!.turn.approvals, deviceActions: entry!.turn.deviceActions, thinkingMs: entry!.turn.firstTextAt ? entry!.turn.firstTextAt - entry!.turn.startedAt : undefined, reconnecting: entry!.phase === 'reconnecting' } : undefined}
-                canRegenerate={!busy && !isNew && entry?.phase !== 'queued' && item.id === lastAssistantId && !!lastUser}
+                canRegenerate={canRegenerate && item.id === latestAssistant?.id}
                 modelNames={modelNames}
                 actions={actions}
               />
@@ -435,6 +500,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
         <View onLayout={(e) => setComposerHeight(e.nativeEvent.layout.height)} style={{ backgroundColor: c.bg, paddingBottom: insets.bottom }}>
           <Composer
+            micVisible={focused && !drawerOpen && !locked}
             initialDraft={initialDraft}
             blocked={entry?.phase === 'queued' ? 'Send or delete your queued message first.' : !isNew && !conversation && !entry ? 'Waiting for this chat to load…' : undefined}
             convKey={id}
@@ -444,7 +510,12 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
             keyboardVisible={keyboardVisible}
             onReady={(h) => (composer.current = h)}
             onSend={(text, files) => void send(text, files)}
-            onStop={() => void runtime().stop(id)}
+            memoryOff={memoryOff}
+            onRetry={canRegenerate && latestAssistant ? () => actions.regenerate(latestAssistant) : undefined}
+            onStop={() => {
+              void stopReading()
+              void runtime().stop(id)
+            }}
           />
         </View>
       </KeyboardStickyView>

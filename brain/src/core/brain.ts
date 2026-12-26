@@ -2,6 +2,7 @@
  * The single `Brain` Durable Object (SQLite). Migrates on start, recovers runs cut off by a restart, routes every
  * request (core + module routes) and dispatches the multiplexed alarm to module timers.
  */
+import { schedulePrune } from './diagnostic-log'
 import { DurableObject } from 'cloudflare:workers'
 import type { Env } from '../contracts'
 import { agentsModule, harnessModule, modules } from '../modules'
@@ -26,6 +27,7 @@ export class Brain extends DurableObject<Env> {
     this.router = new Router([...coreRoutes(this.core), ...this.core.modules.flatMap((m) => m.routes)])
     ctx.blockConcurrencyWhile(async () => {
       this.core.migrate()
+      schedulePrune(this.core.db, this.core.timers)
       const recovered = recoverInterruptedRuns(this.core)
       if (recovered) console.warn(`recovered ${recovered} interrupted run(s)`)
     })
@@ -36,6 +38,8 @@ export class Brain extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    await this.core.timers.fire(this.core.modules, this.core.routeContext(), async () => {})
+    await this.core.timers.fire(this.core.modules, this.core.routeContext(), async (key) => {
+      if (key === 'diagnostic-prune') schedulePrune(this.core.db, this.core.timers)
+    })
   }
 }

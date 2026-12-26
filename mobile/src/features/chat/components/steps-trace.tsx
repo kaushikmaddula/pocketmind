@@ -44,7 +44,8 @@ function StepRow({ node, depth }: { node: StepNode; depth: number }) {
   const [open, setOpen] = useState(false)
   const { step } = node
   const model = step.model === FLASH_MODEL ? FLASH_LABEL : step.model ? shortModelName(step.model) : ''
-  const meta = [model, duration(step)].filter(Boolean).join(' · ')
+  const title = step.kind === 'route' && step.model === FLASH_MODEL ? 'DeepSeek Flash' : step.title
+  const meta = [title === model ? '' : model, duration(step)].filter(Boolean).join(' · ')
   const hasDetail = !!step.detail
   return (
     <View>
@@ -52,7 +53,7 @@ function StepRow({ node, depth }: { node: StepNode; depth: number }) {
         disabled={!hasDetail}
         onPress={() => setOpen((v) => !v)}
         accessibilityRole={hasDetail ? 'button' : 'text'}
-        accessibilityLabel={`${step.title}, ${step.status}${meta ? `, ${meta}` : ''}`}
+        accessibilityLabel={`${title}, ${step.status}${meta ? `, ${meta}` : ''}`}
         accessibilityState={hasDetail ? { expanded: open } : undefined}
         style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, paddingVertical: 4, paddingLeft: depth * 18 }}
       >
@@ -61,7 +62,7 @@ function StepRow({ node, depth }: { node: StepNode; depth: number }) {
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText variant="caption" style={{ color: step.status === 'error' ? c.danger : c.text }} numberOfLines={open ? undefined : 2}>
-            {step.title}
+            {title}
           </AppText>
           {meta ? (
             <AppText variant="small" color="muted">

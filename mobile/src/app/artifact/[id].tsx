@@ -10,7 +10,8 @@ import { BrainImage } from '@/components/brain-image'
 import { IconButton } from '@/components/button'
 import { EmptyState } from '@/components/states'
 import { toast } from '@/components/toast'
-import { chartPage, csvToMarkdown, mermaidPage, prettyJson, svgPage } from '@/features/artifacts/render'
+import { ChartView } from '@/features/artifacts/chart-view'
+import { csvToMarkdown, mermaidPage, prettyJson, svgPage } from '@/features/artifacts/render'
 import { useViewer } from '@/features/chat/viewer-store'
 import { CodeBlock } from '@/features/markdown/code-block'
 import { Markdown } from '@/features/markdown/markdown'
@@ -32,8 +33,6 @@ export default function ArtifactScreen() {
         return artifact.content
       case 'mermaid':
         return mermaidPage(artifact.content, colors)
-      case 'chart':
-        return chartPage(artifact.content, colors)
       case 'svg':
         return svgPage(artifact.content, colors)
       default:
@@ -70,6 +69,15 @@ export default function ArtifactScreen() {
       <>
         {header}
         <EmptyState icon="doc.questionmark" title="Artifact not available" text="Open it again from the chat it was made in." />
+      </>
+    )
+  }
+
+  if (artifact.kind === 'chart') {
+    return (
+      <>
+        {header}
+        <ChartView key={`${artifact.id}:${artifact.version}`} config={artifact.content ?? ''} />
       </>
     )
   }

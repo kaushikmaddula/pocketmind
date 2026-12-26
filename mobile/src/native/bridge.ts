@@ -8,7 +8,9 @@ import { Platform } from 'react-native'
 
 import type { OnDeviceAvailability, OnDeviceOptions, ResearchActivityState } from './types'
 
+export type DictationEvent = { id: string; state: 'listening' | 'partial' | 'done' | 'cancelled' | 'denied' | 'unavailable' | 'interrupted' | 'failed'; text: string }
 type Events = {
+  onDictation: (event: DictationEvent) => void
   onDeviceModelText: (event: { requestId: string; text: string; done: boolean; error?: string }) => void
   onApprovalHandled: (event: { approvalId: string; decision: 'approve' | 'reject'; ok: boolean }) => void
 }
@@ -24,6 +26,8 @@ interface RawSharedPayload {
 }
 
 declare class PocketMindNativeModule extends NativeModule<Events> {
+  startDictation(id: string): void
+  stopDictation(id: string, discard: boolean): void
   readonly appGroup: string
   readonly appGroupPath: string
   setBrainConfig(baseURL: string | null, token: string | null): boolean

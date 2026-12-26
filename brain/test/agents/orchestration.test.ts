@@ -220,7 +220,7 @@ describe('deep research orchestration', () => {
     })
     const ctx = fakeRun({ models, tools: [searchTool()] })
     const out = await runResearch(ctx, { question: 'Price comparison', stream: true })
-    expect(out.text).toContain('Report incomplete')
+    expect(out.text).toContain('Source notes')
     expect(out.text).not.toContain('working notes')
     expect(out.citations).toHaveLength(1)
     expect(ctx.events.some(e => e.type === 'replace' && e.text === out.text)).toBe(true)

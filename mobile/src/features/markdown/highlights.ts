@@ -9,6 +9,6 @@ export function highlightTone(phrase: string): HighlightTone | undefined {
 }
 
 export const highlightColors = {
-  dark: { point: '#bdc6ff', action: '#78e6c2', caution: '#ffd08a' },
-  light: { point: '#4033af', action: '#00664e', caution: '#8b4400' },
+  dark: { point: '#79d6ff', action: '#78e6c2', caution: '#ffd08a' },
+  light: { point: '#005b87', action: '#00664e', caution: '#8b4400' },
 } as const

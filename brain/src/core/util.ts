@@ -2,7 +2,7 @@
 import type { ErrorCode } from '../../../shared/protocol'
 import { BrainError } from '../contracts'
 
-export const VERSION = '2.0.1'
+export const VERSION = '2.0.2'
 
 export type Json = Record<string, unknown>
 

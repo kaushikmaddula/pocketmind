@@ -131,7 +131,9 @@ describe('timers', () => {
       expect(fired).toEqual(['schedule:1'])
       expect(core.timers.list('agents:').map((t) => t.key)).toEqual(['agents:schedule:2'])
       core.timers.clear('agents:schedule:2')
-      expect(await core.state.storage.getAlarm()).toBeNull()
+      const [cleanup] = core.timers.list('core:diagnostic-prune')
+      expect(await core.state.storage.getAlarm()).toBe(cleanup!.at)
+      expect(core.timers.list('agents:')).toEqual([])
     })
   })
 
@@ -154,9 +156,9 @@ describe('timers', () => {
   })
 
   it('the real alarm handler runs', async () => {
-    await withCore((core) => core.timers.set('core:noop', Date.now() - 1))
+    await withCore((core) => core.timers.set('core:diagnostic-prune', Date.now() - 1))
     expect(await runDurableObjectAlarm(brainStub())).toBe(true)
-    expect(await withCore((core) => core.timers.list('core:'))).toEqual([])
+    expect(await withCore((core) => core.timers.list('core:').map(t => t.key))).toEqual(['core:diagnostic-prune'])
   })
 })
 
