@@ -206,13 +206,16 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
           </Pressable>
           <TextInput
             ref={input}
-            defaultValue=""
             onChangeText={setQuery}
             placeholder="Search chats"
             placeholderTextColor={c.muted}
             accessibilityLabel="Search chats"
             returnKeyType="search"
             autoCorrect={false}
+            spellCheck={false}
+            autoCapitalize="none"
+            smartInsertDelete={false}
+            onSubmitEditing={e => setQuery(e.nativeEvent.text)}
             selectionColor={c.accent}
             style={{ flex: 1, height: 44, color: c.text, fontSize: 16 }}
           />

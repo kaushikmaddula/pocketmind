@@ -3,11 +3,13 @@
 Read this first. Plan: `docs/ROADMAP.md`. Architecture + agent rules: `docs/ARCHITECTURE-v2.md`.
 Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 
-## iPhone beta · 2026-12-26
+## iPhone beta · 2026-12-27
 
-Apple processed **PocketMind - Personal AI 2.0.0 (5)** for internal testing. The private PocketMind Internal group has one approved tester. The build comes from `d85c1e2` on `codex/pocketmind-ios`. Physical iPhone installation and the [device checklist](../docs/IPHONE-BETA.md) still need hands-on verification. The production web branch is unchanged.
+**PocketMind - Personal AI 2.0.0 (6)** from `7f0b053` passed local signed Release, Apple validation and upload, with zero Apple warnings or errors. App Store Connect confirmed INTERNAL_ONLY, VALID and IN_BETA_TESTING in the one-tester private group. The phone was updated via TestFlight and the installed build was verified again with devicectl. No public release. The previous internal build is 5. The production web branch is unchanged.
 
-The deployed Brain uses OpenRouter by default, LangGraph with durable project notes, and Exa Search and Contents. Live checks passed for ordinary chat, two-model Council, Research with three Apple citations, direct search, saving and reading a page, project recall across chats and Memory off. LangSmith tracing remains off.
+The live Worker revision `1f378fa0-bd6b-46b3-b596-853e6d51213a` from `24796f4` serves 100% of traffic. Brain 2.0.1 exposes one OpenRouter model, `deepseek/deepseek-v4.1-flash-1214`, in all ten routing slots. Existing chats keep their labels. Exa is on by default for eligible prompts. The [iPhone guide](../docs/IPHONE-BETA.md) covers privacy exceptions. LangSmith metadata tracing remains off. Direct checks of ordinary chat and deep research returned five and thirteen sources respectively. Deep research now uses at most three separate public queries. The 513 local Brain tests that ran passed and 16 were skipped. GitHub's Brain and mobile jobs passed. The additional unsigned macOS job was canceled before starting because a hosted runner was unavailable.
+
+On the physical iPhone, both search icons brought up the keyboard. A web search returned Apple results. A fresh answer showed all three highlight colors and five citations. The source cards expanded and collapsed. All seven memory kinds and Cancel worked. The corrected schedule screen showed one Time label. All four types and six repeat options were exercised without saving. All three background research prompts were opened and canceled. No changes to real approvals, authentication settings or permissions. Review remaining device checks in the [test guide](../docs/IPHONE-BETA.md).
 
 ## Earlier status
 - Live web app: v1.3.0 at https://pocketmind-omega.vercel.app (Vercel project `pocketmind`; `main` = production).

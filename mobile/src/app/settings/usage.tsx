@@ -50,8 +50,8 @@ function DayChart({ days, metric }: { days: UsageDay[]; metric: UsageMetric }) {
           <AppText variant="label" color="muted">{day ? dayLabel(day.day) : `Last ${days.length} days`}</AppText>
           <AppText variant="title" style={{ fontVariant: ['tabular-nums'] }}>{display(metric, day?.[metric] ?? total)}</AppText>
         </View>
-        <IconButton label="Previous day" disabled={selected === 0} icon="chevron.left" iconSize={17} onPress={() => setSelected((selected ?? days.length) - 1)} />
-        <IconButton label="Next day" disabled={selected === days.length - 1} icon="chevron.right" iconSize={17} onPress={() => setSelected((selected ?? -1) + 1)} />
+        <IconButton label="Previous day" disabled={!days.length} icon="chevron.left" iconSize={17} onPress={() => setSelected(selected === 0 ? undefined : (selected ?? days.length) - 1)} />
+        <IconButton label="Next day" disabled={!days.length} icon="chevron.right" iconSize={17} onPress={() => setSelected(selected === days.length - 1 ? undefined : (selected ?? -1) + 1)} />
       </View>
       <View style={{ height: 128, flexDirection: 'row', alignItems: 'flex-end' }}>
         {days.map((d, i) => (
@@ -116,10 +116,9 @@ function Breakdown({ title, rows, metric }: {
   )
 }
 
-function Trends({ usage, count, now, names }: { usage: UsageSummary; count: 7 | 30; now: number; names: Map<string, string> }) {
+function Trends({ usage, count, now, names, metric, setMetric }: { metric: UsageMetric; setMetric: (value: UsageMetric) => void; usage: UsageSummary; count: 7 | 30; now: number; names: Map<string, string> }) {
   const timezone = useConnection((s) => s.me?.timezone)
   const demo = useConnection((s) => s.client?.isMock)
-  const [metric, setMetric] = useState<UsageMetric>('usd')
   const days = calendarDays(usage.byDay, count, timezone, now)
   return (
     <>
@@ -138,6 +137,8 @@ function Trends({ usage, count, now, names }: { usage: UsageSummary; count: 7 | 
 }
 
 export default function UsageScreen() {
+  // The query boundary unmounts while a new range loads. Keep the metric across that transition.
+  const [metric, setMetric] = useState<UsageMetric>('usd')
   const [days, setDays] = useState<7 | 30>(7)
   const usage = useQuery({ queryKey: queryKeys.usage(days), queryFn: () => getClient().usage(days) })
   const models = useModels()
@@ -153,7 +154,7 @@ export default function UsageScreen() {
               <Meter label="This month" value={u.monthUsd} cap={u.budget.monthlyUsd} />
             </View>
             <Segmented label="Period" value={String(days) as '7' | '30'} onChange={(v) => setDays(Number(v) as 7 | 30)} options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }]} />
-            <Trends usage={u} count={days} now={usage.dataUpdatedAt} names={names} />
+            <Trends metric={metric} setMetric={setMetric} usage={u} count={days} now={usage.dataUpdatedAt} names={names} />
           </>
         )}
       </QueryBoundary>

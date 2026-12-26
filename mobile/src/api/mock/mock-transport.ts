@@ -30,6 +30,7 @@ import type {
   TaskCreate,
 } from '@shared/protocol'
 import { PROTOCOL_VERSION } from '@shared/protocol'
+import { FLASH_MODEL } from '@/features/models/flash'
 import { BrainError } from '../errors'
 import { applyEvent, newTurn, type Turn } from '../reducer'
 import type { FileSource, Method, RequestOptions, StreamEvent, Transport, UploadFile } from '../transport'
@@ -228,7 +229,7 @@ export class MockTransport implements Transport {
         assistantId: req.options?.assistantId,
         projectId: req.options?.projectId,
         incognito: req.options?.incognito,
-        model: req.options?.model,
+        model: FLASH_MODEL,
         messageCount: 0,
       })
     }
@@ -396,7 +397,7 @@ export class MockTransport implements Transport {
     }
 
     this.on('GET', '/health', () => ({ ok: true, version: 'demo' }))
-    this.on('GET', '/me', () => ({ version: 'demo-2.0.0', protocol: PROTOCOL_VERSION, name: this.settings.ownerName, timezone: this.settings.timezone, features: ['mock', 'chat', 'tasks', 'approvals', 'device_actions', 'schedules', 'connectors', 'council'] }))
+    this.on('GET', '/me', () => ({ version: 'demo-2.0.0', protocol: PROTOCOL_VERSION, name: this.settings.ownerName, timezone: this.settings.timezone, features: ['mock', 'chat', 'tasks', 'approvals', 'device_actions', 'schedules', 'connectors', 'single_model'] }))
     this.on('POST', '/runs/:id/stop', ({ id }) => {
       const log = this.runs.get(id!)
       if (log && !log.done) {
@@ -430,7 +431,7 @@ export class MockTransport implements Transport {
     this.on('PATCH', '/conversations/:id', ({ id }, o) => {
       const c = this.conversations.get(id!)
       if (!c) throw new BrainError('not_found', 'Chat not found', 404)
-      Object.assign(c, body<Partial<Conversation>>(o), { id: c.id })
+      Object.assign(c, body<Partial<Conversation>>(o), { id: c.id, model: FLASH_MODEL })
       return c
     })
     this.on('DELETE', '/conversations/:id', ({ id }) => {
@@ -508,18 +509,18 @@ export class MockTransport implements Transport {
     this.on('GET', '/settings', () => this.settings)
     this.on('PATCH', '/settings', (_p, o) => {
       const patch = body<Partial<BrainSettings>>(o)
-      this.settings = { ...this.settings, ...patch, budget: { ...this.settings.budget, ...patch.budget }, briefing: { ...this.settings.briefing, ...patch.briefing }, routing: { ...this.settings.routing, ...patch.routing } }
+      this.settings = { ...this.settings, ...patch, budget: { ...this.settings.budget, ...patch.budget }, briefing: { ...this.settings.briefing, ...patch.briefing }, routing: this.settings.routing, helperModel: FLASH_MODEL, criticModel: FLASH_MODEL }
       return this.settings
     })
 
     // assistants / projects / library
     this.on('GET', '/assistants', () => ({ assistants: this.assistants }))
     this.on('POST', '/assistants', (_p, o) => {
-      const a: Assistant = { tools: [], memory: true, model: 'auto', emoji: '🤖', instructions: '', ...body<Partial<Assistant>>(o), name: body<Partial<Assistant>>(o).name || 'Untitled', id: this.id('asst-'), createdAt: now(), updatedAt: now() }
+      const a: Assistant = { tools: [], memory: true, emoji: '🤖', instructions: '', ...body<Partial<Assistant>>(o), model: FLASH_MODEL, name: body<Partial<Assistant>>(o).name || 'Untitled', id: this.id('asst-'), createdAt: now(), updatedAt: now() }
       this.assistants.push(a)
       return a
     })
-    this.on('PATCH', '/assistants/:id', ({ id }, o) => Object.assign(find(this.assistants, id!, 'Assistant'), body<Partial<Assistant>>(o), { updatedAt: now() }))
+    this.on('PATCH', '/assistants/:id', ({ id }, o) => Object.assign(find(this.assistants, id!, 'Assistant'), body<Partial<Assistant>>(o), { model: FLASH_MODEL, updatedAt: now() }))
     this.on('DELETE', '/assistants/:id', ({ id }) => {
       this.assistants = this.assistants.filter((a) => a.id !== id)
       return { ok: true }
@@ -658,7 +659,7 @@ export class MockTransport implements Transport {
     })
 
     // usage / briefing / devices / import
-    this.on('GET', '/usage', () => seed.seedUsage(now(), this.settings))
+    this.on('GET', '/usage', (_p, o) => seed.seedUsage(now(), this.settings, Number(o.query?.days ?? 30)))
     this.on('GET', '/briefing', () => seed.seedBriefing(now()))
     this.on('POST', '/devices', () => ({ ok: true }))
     this.on('POST', '/import/web-backup', (_p, o) => {

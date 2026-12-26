@@ -18,53 +18,36 @@ import type {
   Schedule,
   StyleCard,
   Task,
+  Usage,
   UsageSummary,
 } from '@shared/protocol'
+import { FLASH_LABEL, FLASH_MODEL } from '@/features/models/flash'
 
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 
-function model(
-  id: string,
-  name: string,
-  provider: string,
-  input: number,
-  output: number,
-  opts: Partial<ModelInfo> = {},
-): ModelInfo {
-  return {
-    id,
-    name,
-    provider,
-    contextLength: 200_000,
-    inputModalities: ['text', 'image'],
-    outputModalities: ['text'],
-    pricing: { input, output },
-    supportsTools: true,
-    supportsReasoning: false,
-    ...opts,
-  }
-}
+// Illustrative rates for the demo only. Real costs come from the Brain ledger.
+const demoPricing = { input: 0.1, output: 0.2 }
 
 export const MODELS: ModelInfo[] = [
-  model('openai/gpt-5.2', 'GPT-5.2', 'OpenAI', 1.25, 10, { supportsReasoning: true, contextLength: 400_000 }),
-  model('openai/gpt-5.2-mini', 'GPT-5.2 mini', 'OpenAI', 0.25, 2, { supportsReasoning: true, contextLength: 400_000 }),
-  model('anthropic/claude-sonnet-4.6', 'Claude Sonnet 4.6', 'Anthropic', 3, 15, { supportsReasoning: true, contextLength: 1_000_000 }),
-  model('anthropic/claude-haiku-4.5', 'Claude Haiku 4.5', 'Anthropic', 1, 5),
-  model('google/gemini-3-pro', 'Gemini 3 Pro', 'Google', 2, 12, { supportsReasoning: true, contextLength: 1_000_000, inputModalities: ['text', 'image', 'audio', 'file'] }),
-  model('google/gemini-3-flash', 'Gemini 3 Flash', 'Google', 0.3, 2.5, { contextLength: 1_000_000, inputModalities: ['text', 'image', 'audio', 'file'] }),
-  model('x-ai/grok-4.1', 'Grok 4.1', 'xAI', 3, 15, { supportsReasoning: true, contextLength: 256_000 }),
-  model('x-ai/grok-4.1-fast', 'Grok 4.1 Fast', 'xAI', 0.2, 0.5, { contextLength: 2_000_000 }),
-  model('deepseek/deepseek-v3.2', 'DeepSeek V3.2', 'DeepSeek', 0.27, 1.1, { inputModalities: ['text'], contextLength: 128_000 }),
-  model('deepseek/deepseek-r2', 'DeepSeek R2', 'DeepSeek', 0.55, 2.2, { inputModalities: ['text'], supportsReasoning: true, contextLength: 128_000 }),
-  model('qwen/qwen3-max', 'Qwen3 Max', 'Qwen', 1.2, 6, { inputModalities: ['text'], contextLength: 256_000 }),
-  model('mistralai/mistral-medium-3.2', 'Mistral Medium 3.2', 'Mistral', 0.4, 2, { contextLength: 128_000 }),
-  model('meta-llama/llama-4-maverick', 'Llama 4 Maverick', 'Meta', 0.15, 0.6, { contextLength: 1_000_000 }),
-  model('perplexity/sonar-pro', 'Sonar Pro', 'Perplexity', 3, 15, { inputModalities: ['text'], supportsTools: false, contextLength: 200_000 }),
-  model('google/gemini-3-pro-image', 'Nano Banana Pro', 'Google', 2, 12, { outputModalities: ['image', 'text'], supportsTools: false }),
-  model('openai/gpt-image-1.5', 'GPT Image 1.5', 'OpenAI', 5, 40, { outputModalities: ['image'], supportsTools: false, inputModalities: ['text', 'image'] }),
+  {
+    id: FLASH_MODEL,
+    name: FLASH_LABEL,
+    provider: 'DeepSeek',
+    contextLength: 0,
+    inputModalities: ['text'],
+    outputModalities: ['text'],
+    pricing: demoPricing,
+    supportsTools: true,
+    supportsReasoning: true,
+  },
 ]
+
+export function demoUsage(inputTokens: number, outputTokens: number, reasoningTokens?: number): Usage {
+  const costUsd = (inputTokens * demoPricing.input + outputTokens * demoPricing.output) / 1_000_000
+  return { inputTokens, outputTokens, reasoningTokens, costUsd }
+}
 
 export function seedSettings(): BrainSettings {
   return {
@@ -77,19 +60,19 @@ export function seedSettings(): BrainSettings {
     defaultEffort: 'auto',
     webSearchDefault: 'auto',
     routing: {
-      chat: 'anthropic/claude-sonnet-4.6',
-      quick: 'google/gemini-3-flash',
-      coding: 'anthropic/claude-sonnet-4.6',
-      research: 'openai/gpt-5.2',
-      writing: 'anthropic/claude-sonnet-4.6',
-      analysis: 'openai/gpt-5.2',
-      vision: 'google/gemini-3-pro',
-      image: 'google/gemini-3-pro-image',
-      math: 'openai/gpt-5.2',
-      planning: 'openai/gpt-5.2',
+      chat: FLASH_MODEL,
+      quick: FLASH_MODEL,
+      coding: FLASH_MODEL,
+      research: FLASH_MODEL,
+      writing: FLASH_MODEL,
+      analysis: FLASH_MODEL,
+      vision: FLASH_MODEL,
+      image: FLASH_MODEL,
+      math: FLASH_MODEL,
+      planning: FLASH_MODEL,
     },
-    helperModel: 'google/gemini-3-flash',
-    criticModel: 'openai/gpt-5.2-mini',
+    helperModel: FLASH_MODEL,
+    criticModel: FLASH_MODEL,
     budget: { dailyUsd: 5, monthlyUsd: 60, perTaskUsd: 1 },
     briefing: { enabled: true, time: '07:30', sections: ['calendar', 'email', 'projects', 'weather', 'news'] },
     autoApproveTools: ['github_create_issue'],
@@ -164,7 +147,7 @@ export function seedAssistants(now: number): Assistant[] {
       emoji: '🔎',
       description: 'Finds sources and writes a cited summary',
       instructions: 'Search widely, read the best 5–8 sources, and write a short cited summary. Flag disagreements.',
-      model: 'openai/gpt-5.2',
+      model: FLASH_MODEL,
       effort: 'deep',
       tools: ['web_search', 'web_fetch', 'spawn_agents'],
       memory: true,
@@ -178,7 +161,7 @@ export function seedAssistants(now: number): Assistant[] {
       emoji: '🧑‍💻',
       description: 'Writes and runs code, explains it briefly',
       instructions: 'Write production TypeScript. Run code to check it. Keep explanations short.',
-      model: 'anthropic/claude-sonnet-4.6',
+      model: FLASH_MODEL,
       effort: 'balanced',
       tools: ['run_code', 'github_search', 'web_fetch'],
       memory: true,
@@ -192,7 +175,7 @@ export function seedAssistants(now: number): Assistant[] {
       emoji: '🛍️',
       description: 'Compares prices in India and tracks drops',
       instructions: 'Compare prices across Indian stores (Amazon.in, Flipkart, Croma). Always in ₹ with GST.',
-      model: 'auto',
+      model: FLASH_MODEL,
       tools: ['web_search', 'web_fetch', 'create_schedule'],
       memory: true,
       createdAt: now - 10 * DAY,
@@ -303,7 +286,7 @@ export function seedTasks(now: number): Task[] {
         { id: 's2', kind: 'agent', title: 'Researcher: prices in India', status: 'done', name: 'researcher', startedAt: now - 3 * HOUR + 2000, endedAt: now - 3 * HOUR + 40000 },
         { id: 's3', kind: 'check', title: 'Checked prices and claims', status: 'done', startedAt: now - 3 * HOUR + 40000, endedAt: now - 3 * HOUR + 52000 },
       ],
-      costUsd: 0.084,
+      costUsd: demoUsage(9000, 2000).costUsd,
       createdAt: now - 3 * HOUR,
       updatedAt: now - 3 * HOUR + 52000,
       finishedAt: now - 3 * HOUR + 52000,
@@ -315,7 +298,7 @@ export function seedTasks(now: number): Task[] {
       status: 'error',
       prompt: 'Summarise my unread GitHub notifications.',
       steps: [{ id: 'e1', kind: 'tool', title: 'Listing notifications', name: 'github_notifications', status: 'error', startedAt: now - DAY, endedAt: now - DAY + 3000 }],
-      costUsd: 0.002,
+      costUsd: demoUsage(1000, 200).costUsd,
       error: 'GitHub token lacks the notifications scope.',
       createdAt: now - DAY,
       updatedAt: now - DAY + 3000,
@@ -349,33 +332,54 @@ export function seedBriefing(now: number): Briefing {
   }
 }
 
-export function seedUsage(now: number, settings: BrainSettings): UsageSummary {
-  const byDay: UsageSummary['byDay'] = []
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(now - i * DAY)
-    const usd = Math.round((0.05 + Math.abs(Math.sin(i * 1.7)) * 0.9) * 100) / 100
-    byDay.push({ day: d.toISOString().slice(0, 10), usd, tokens: Math.round(usd * 120_000) })
+export function seedUsage(now: number, settings: BrainSettings, days = 30): UsageSummary {
+  const count = Math.min(365, Math.max(1, Math.trunc(days) || 30))
+  // Work in local calendar days so switching chart periods never changes today's examples.
+  const local = new Date(now)
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: settings.timezone, year: 'numeric', month: 'numeric', day: 'numeric',
+    }).formatToParts(now)
+    const part = (key: string) => Number(parts.find((p) => p.type === key)?.value)
+    local.setUTCFullYear(part('year'), part('month') - 1, part('day'))
+  } catch {
+    // Match the chart's UTC fallback when the demo timezone is invalid.
   }
-  const monthUsd = Math.round(byDay.reduce((a, d) => a + d.usd, 0) * 100) / 100
+  const features = [
+    { feature: 'chat', calls: 8, input: 4000, output: 1000 },
+    { feature: 'research', calls: 2, input: 9000, output: 2000 },
+    { feature: 'memory', calls: 4, input: 1000, output: 200 },
+    { feature: 'schedule', calls: 1, input: 2000, output: 400 },
+  ]
+  const byDay: UsageSummary['byDay'] = []
+  const byFeature = features.map(({ feature }) => ({ feature, calls: 0, usd: 0 }))
+  let monthUsd = 0
+  const monthDays = local.getUTCDate()
+  for (let i = Math.max(count, monthDays) - 1; i >= 0; i--) {
+    const date = new Date(local.getTime() - i * DAY)
+    const row = { day: date.toISOString().slice(0, 10), usd: 0, tokens: 0 }
+    for (const [index, { calls, input, output }] of features.entries()) {
+      const n = calls + (date.getUTCDate() * (index + 3)) % (calls + 2)
+      const { costUsd } = demoUsage(input * n, output * n)
+      row.usd += costUsd
+      row.tokens += (input + output) * n
+      if (i < count) {
+        byFeature[index]!.calls += n
+        byFeature[index]!.usd += costUsd
+      }
+    }
+    if (i < monthDays) monthUsd += row.usd
+    if (i < count) byDay.push(row)
+  }
+  const calls = byFeature.reduce((sum, f) => sum + f.calls, 0)
+  const usd = byDay.reduce((sum, d) => sum + d.usd, 0)
+  const tokens = byDay.reduce((sum, d) => sum + d.tokens, 0)
   return {
     todayUsd: byDay[byDay.length - 1]!.usd,
     monthUsd,
     byDay,
-    byModel: [
-      { model: 'anthropic/claude-sonnet-4.6', usd: monthUsd * 0.46, tokens: 1_900_000, calls: 212 },
-      { model: 'openai/gpt-5.2', usd: monthUsd * 0.31, tokens: 1_200_000, calls: 96 },
-      { model: 'google/gemini-3-flash', usd: monthUsd * 0.09, tokens: 2_600_000, calls: 640 },
-      { model: 'openai/gpt-5.2-mini', usd: monthUsd * 0.08, tokens: 900_000, calls: 188 },
-      { model: 'google/gemini-3-pro-image', usd: monthUsd * 0.06, tokens: 40_000, calls: 9 },
-    ],
-    byFeature: [
-      { feature: 'chat', usd: monthUsd * 0.55, calls: 330 },
-      { feature: 'research', usd: monthUsd * 0.22, calls: 14 },
-      { feature: 'critic', usd: monthUsd * 0.08, calls: 120 },
-      { feature: 'router', usd: monthUsd * 0.04, calls: 640 },
-      { feature: 'memory', usd: monthUsd * 0.04, calls: 300 },
-      { feature: 'schedule', usd: monthUsd * 0.07, calls: 60 },
-    ],
+    byModel: [{ model: FLASH_MODEL, usd, calls, tokens }],
+    byFeature,
     budget: settings.budget,
   }
 }
@@ -393,12 +397,12 @@ export function seedConversations(now: number): { conversations: Conversation[];
       const aid = `${c.id}-a${i}`
       messages.push({ id: uid, conversationId: c.id, role: 'user', text: user, status: 'complete', createdAt: t, parentId: parent })
       t += 4000
-      messages.push({ model: 'anthropic/claude-sonnet-4.6', ...reply, id: aid, conversationId: c.id, role: 'assistant', status: 'complete', createdAt: t, parentId: uid })
+      messages.push({ ...reply, model: FLASH_MODEL, id: aid, conversationId: c.id, role: 'assistant', status: 'complete', createdAt: t, parentId: uid })
       parent = aid
       t += 60_000
     }
     const last = turns[turns.length - 1]!
-    conversations.push({ ...c, createdAt: created, updatedAt: t, messageCount: turns.length * 2, preview: last[1].text.slice(0, 120), headMessageId: parent })
+    conversations.push({ ...c, model: FLASH_MODEL, createdAt: created, updatedAt: t, messageCount: turns.length * 2, preview: last[1].text.slice(0, 120), headMessageId: parent })
   }
 
   add({ id: 'c-mesh', title: 'Mesh Wi-Fi for a 3-floor house', pinned: true }, 2 * HOUR, [
@@ -412,13 +416,12 @@ export function seedConversations(now: number): { conversations: Conversation[];
           { url: 'https://www.rtings.com/router', title: 'RTINGS — best mesh Wi-Fi 2026' },
         ],
         steps: [
-          { id: 'cm1', kind: 'route', title: 'Research · balanced', status: 'done', model: 'openai/gpt-5.2', startedAt: now - 2 * HOUR, endedAt: now - 2 * HOUR + 600 },
+          { id: 'cm1', kind: 'route', title: 'Research · balanced', status: 'done', model: FLASH_MODEL, startedAt: now - 2 * HOUR, endedAt: now - 2 * HOUR + 600 },
           { id: 'cm2', kind: 'tool', title: 'Searched the web for "mesh wifi india 15000"', name: 'web_search', status: 'done', startedAt: now - 2 * HOUR + 700, endedAt: now - 2 * HOUR + 3100 },
           { id: 'cm3', kind: 'tool', title: 'Read amazon.in', name: 'web_fetch', status: 'done', startedAt: now - 2 * HOUR + 3200, endedAt: now - 2 * HOUR + 5200 },
           { id: 'cm4', kind: 'check', title: 'Checked the prices', status: 'done', startedAt: now - 2 * HOUR + 5300, endedAt: now - 2 * HOUR + 7600 },
         ],
-        usage: { inputTokens: 4200, outputTokens: 380, costUsd: 0.0112 },
-        model: 'openai/gpt-5.2',
+        usage: demoUsage(4200, 380),
       },
     ],
   ])
@@ -428,7 +431,7 @@ export function seedConversations(now: number): { conversations: Conversation[];
       'Write a tiny useDebounced hook for React Native',
       {
         text: "Here's a small, typed version:\n\n```ts\nimport { useEffect, useState } from 'react'\n\n/** Returns `value` once it has stopped changing for `ms`. */\nexport function useDebounced<T>(value: T, ms = 250): T {\n  const [debounced, setDebounced] = useState(value)\n  useEffect(() => {\n    const t = setTimeout(() => setDebounced(value), ms)\n    return () => clearTimeout(t)\n  }, [value, ms])\n  return debounced\n}\n```\n\nUse it for search boxes so you only query after the user pauses typing.",
-        usage: { inputTokens: 900, outputTokens: 210, costUsd: 0.0059 },
+        usage: demoUsage(900, 210),
       },
     ],
   ])
@@ -439,8 +442,7 @@ export function seedConversations(now: number): { conversations: Conversation[];
       {
         text: 'Your EMI is about **₹16,607 a month**.\n\n$$EMI = P \\cdot \\frac{r(1+r)^n}{(1+r)^n - 1}$$\n\nwith $P = 8{,}00{,}000$, $r = 0.09/12 = 0.0075$ and $n = 60$.\n\n- Total paid: ₹9,96,420\n- Total interest: ₹1,96,420',
         reasoning: 'Monthly rate 0.0075, 60 months. (1.0075)^60 ≈ 1.5657. EMI = 800000 × 0.0075 × 1.5657 / 0.5657 ≈ 16,607.',
-        usage: { inputTokens: 300, outputTokens: 190, reasoningTokens: 420, costUsd: 0.0071 },
-        model: 'openai/gpt-5.2',
+        usage: demoUsage(300, 610, 420),
         feedback: { rating: 1 },
       },
     ],

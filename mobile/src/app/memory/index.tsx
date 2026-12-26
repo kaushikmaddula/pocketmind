@@ -1,8 +1,8 @@
 import type { Memory, MemoryKind } from '@shared/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import { useMemo, useState } from 'react'
-import { FlatList, Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { type ComponentRef, useMemo, useRef, useState } from 'react'
+import { FlatList, Pressable, RefreshControl, ScrollView, type TextInput, View } from 'react-native'
 import { errorCopy } from '@/api/errors'
 import { queryKeys, useBrainSettings, useProjects } from '@/api/queries'
 import { Button, Chip, IconButton } from '@/components/button'
@@ -25,6 +25,7 @@ export default function MemoryScreen() {
   const projects = useProjects()
   const scoped = useConnection((s) => s.me?.features.includes('project_memory'))
   const add = () => router.push({ pathname: '/memory/edit', params: { projectId: scoped && scope !== '*' ? scope : '' } })
+  const searchInput = useRef<ComponentRef<typeof TextInput>>(null)
   const [q, setQ] = useState('')
   const [kind, setKind] = useState<MemoryKind | 'all'>('all')
   const memories = useQuery({ queryKey: queryKeys.memories(), queryFn: async () => (await getClient().memories()).memories })
@@ -97,7 +98,7 @@ export default function MemoryScreen() {
                   {projects.data?.map((p) => <Chip key={p.id} icon="folder" label={p.name} selected={scope === p.id} onPress={() => changeScope(p.id)} />)}
                 </ScrollView>
               ) : null}
-              <TextField value={q} onChangeText={setQ} placeholder="Search memory" accessibilityLabel="Search memory" leading={<Icon name="magnifyingglass" size={16} color={c.muted} />} clearButtonMode="while-editing" autoCorrect={false} />
+              <TextField ref={searchInput} onChangeText={setQ} onSubmitEditing={e => setQ(e.nativeEvent.text)} autoCapitalize="none" spellCheck={false} smartInsertDelete={false} returnKeyType="search" placeholder="Search memory" accessibilityLabel="Search memory" leading={<Icon name="magnifyingglass" size={16} color={c.muted} />} clearButtonMode="while-editing" autoCorrect={false} />
               {inScope.length > 0 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
                 <Chip label={`All · ${inScope.length}`} selected={kind === 'all'} onPress={() => setKind('all')} />
                 {MEMORY_KINDS.map((k) => {
@@ -110,7 +111,7 @@ export default function MemoryScreen() {
           }
           ListEmptyComponent={
             q || kind !== 'all' ? (
-              <EmptyState icon="magnifyingglass" title="Nothing matches" text="Try another word or kind." action={<Button label="Clear filters" variant="secondary" onPress={() => (setQ(''), setKind('all'))} />} />
+              <EmptyState icon="magnifyingglass" title="Nothing matches" text="Try another word or kind." action={<Button label="Clear filters" variant="secondary" onPress={() => { searchInput.current?.clear(); setQ(''); setKind('all') }} />} />
             ) : (
               <EmptyState icon="brain" title="Nothing remembered yet" text="As you chat, PocketMind learns facts and preferences. You can also add them yourself." action={<Button label="Add a memory" icon="plus" onPress={add} />} />
             )

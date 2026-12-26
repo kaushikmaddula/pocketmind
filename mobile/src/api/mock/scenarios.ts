@@ -4,6 +4,8 @@
  * so each screen can be exercised on purpose ("remind me…", "research…", "draw…", "email…").
  */
 import type { Artifact, Attachment, BrainEvent, ChatRequest, DeviceAction, Effort, Message, Step } from '@shared/protocol'
+import { FLASH_MODEL } from '@/features/models/flash'
+import { demoUsage } from './data'
 import type { ScriptStep } from './run-log'
 
 export interface ScenarioContext {
@@ -145,15 +147,13 @@ function answerFor(text: string, kind: string): string {
     case 'search':
       return 'The lowest price right now is **₹1,19,900 on Flipkart** for the iPhone 17 Pro 256 GB, with a ₹4,000 bank offer that brings it to ₹1,15,900.\n\n- Amazon.in: ₹1,22,900\n- Croma: ₹1,24,900 (in stock in Hyderabad)\n\nPrices checked a minute ago.'
     case 'image':
-      return "Here's the image — a cozy wooden cabin in a snowy forest at dusk."
+      return 'This sample photo shows how images appear in demo chats.'
     case 'approval':
       return "I've drafted the email to Ravi. **Review and approve it** below — nothing is sent until you do."
     case 'device':
       return "I've prepared that on your phone. Confirm it in the sheet and I'll take care of the rest."
     case 'artifact':
       return "I've made it as an artifact — tap to open it full screen."
-    case 'council':
-      return '**Council verdict:** all three models agree that the M4 MacBook Air is enough for Expo development.\n\n- *Agreement:* 16 GB RAM is the minimum; get 24 GB if you run an iOS simulator and Docker together.\n- *Disagreement:* one model preferred the 15″ for screen space.\n\nMerged answer: **MacBook Air M4 13″, 24 GB / 512 GB (₹1,34,900).**'
     default: {
       const topic = text.trim().replace(/[?.!]+$/, '')
       return `Here's a quick take on “${topic.length > 60 ? `${topic.slice(0, 57)}…` : topic}”:\n\n- **Start small:** pick the one thing that matters most and do it first.\n- **Make it visible:** write it down where you'll see it tomorrow.\n- **Check back:** in a week, keep what worked and drop the rest.\n\nWant me to turn this into a checklist or set a reminder?`
@@ -161,8 +161,7 @@ function answerFor(text: string, kind: string): string {
   }
 }
 
-function classify(text: string, req: ChatRequest): string {
-  if (req.options?.council?.length) return 'council'
+function classify(text: string): string {
   if (has(text, 'error', 'fail please')) return 'error'
   if (has(text, 'email', 'send mail', 'send an email')) return has(text, 'compose') ? 'device' : 'approval'
   if (has(text, 'remind', 'alarm', 'wake me', 'calendar', 'meeting', 'whatsapp', 'sms', 'text ravi', 'call ', 'shortcut', 'open ', 'copy', 'share')) return 'device'
@@ -176,29 +175,27 @@ function classify(text: string, req: ChatRequest): string {
   return 'chat'
 }
 
-const ROUTES: Record<string, { model: string; effort: Exclude<Effort, 'auto'>; reason: string; label: string }> = {
-  chat: { model: 'anthropic/claude-sonnet-4.6', effort: 'quick', reason: 'Simple question', label: 'Chat' },
-  code: { model: 'anthropic/claude-sonnet-4.6', effort: 'balanced', reason: 'Coding with a test run', label: 'Coding' },
-  table: { model: 'openai/gpt-5.2', effort: 'balanced', reason: 'Comparison', label: 'Analysis' },
-  math: { model: 'openai/gpt-5.2', effort: 'balanced', reason: 'Maths with reasoning', label: 'Maths' },
-  research: { model: 'openai/gpt-5.2', effort: 'deep', reason: 'Multi-source research', label: 'Research' },
-  search: { model: 'google/gemini-3-flash', effort: 'balanced', reason: 'Needs fresh information', label: 'Search' },
-  image: { model: 'google/gemini-3-pro-image', effort: 'quick', reason: 'Image generation', label: 'Image' },
-  approval: { model: 'anthropic/claude-sonnet-4.6', effort: 'balanced', reason: 'Acts on your Gmail', label: 'Action' },
-  device: { model: 'anthropic/claude-haiku-4.5', effort: 'quick', reason: 'Phone action', label: 'Action' },
-  artifact: { model: 'anthropic/claude-sonnet-4.6', effort: 'balanced', reason: 'Builds an artifact', label: 'Build' },
-  council: { model: 'council', effort: 'deep', reason: 'Council of models', label: 'Council' },
-  error: { model: 'google/gemini-3-flash', effort: 'quick', reason: 'Simple question', label: 'Chat' },
+const ROUTES: Record<string, { effort: Exclude<Effort, 'auto'>; reason: string; label: string }> = {
+  chat: { effort: 'quick', reason: 'Simple question', label: 'Chat' },
+  code: { effort: 'balanced', reason: 'Coding with a test run', label: 'Coding' },
+  table: { effort: 'balanced', reason: 'Comparison', label: 'Analysis' },
+  math: { effort: 'balanced', reason: 'Maths with reasoning', label: 'Maths' },
+  research: { effort: 'deep', reason: 'Multi-source research', label: 'Research' },
+  search: { effort: 'balanced', reason: 'Needs fresh information', label: 'Search' },
+  image: { effort: 'quick', reason: 'Demo photo preview', label: 'Image' },
+  approval: { effort: 'balanced', reason: 'Acts on your Gmail', label: 'Action' },
+  device: { effort: 'quick', reason: 'Phone action', label: 'Action' },
+  artifact: { effort: 'balanced', reason: 'Builds an artifact', label: 'Build' },
+  error: { effort: 'quick', reason: 'Simple question', label: 'Chat' },
 }
 
 export function chatScript(ctx: ScenarioContext): ScriptStep[] {
   const { request } = ctx
   const text = request.text.toLowerCase()
-  const kind = classify(text, request)
+  const kind = classify(text)
   const picked = ROUTES[kind] ?? ROUTES.chat!
-  const forcedModel = request.options?.model && request.options.model !== 'auto' ? request.options.model : undefined
   const forcedEffort = request.options?.effort && request.options.effort !== 'auto' ? request.options.effort : undefined
-  const route = { ...picked, model: forcedModel ?? picked.model, effort: forcedEffort ?? picked.effort }
+  const route = { ...picked, model: FLASH_MODEL, effort: forcedEffort ?? picked.effort }
   const s: ScriptStep[] = []
 
   s.push({
@@ -229,13 +226,13 @@ export function chatScript(ctx: ScenarioContext): ScriptStep[] {
         s.push({
           call: () => {
             started = ctx.now()
-            return { type: 'step', step: { id: agentId, kind: 'agent', title: `Researcher: ${role}`, name: 'researcher', model: 'google/gemini-3-flash', status: 'running', startedAt: started } }
+            return { type: 'step', step: { id: agentId, kind: 'agent', title: `Researcher: ${role}`, name: 'researcher', model: FLASH_MODEL, status: 'running', startedAt: started } }
           },
         })
         s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: `Searched “cloudflare durable objects ${role.split(' ')[0]!.toLowerCase()}”`, name: 'web_search', parentId: agentId }, 600))
         s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Read developers.cloudflare.com', name: 'web_fetch', parentId: agentId }, 500))
         s.push({
-          call: () => ({ type: 'step', step: { id: agentId, kind: 'agent', title: `Researcher: ${role}`, name: 'researcher', model: 'google/gemini-3-flash', status: 'done', startedAt: started, endedAt: ctx.now(), costUsd: 0.004 } }),
+          call: () => ({ type: 'step', step: { id: agentId, kind: 'agent', title: `Researcher: ${role}`, name: 'researcher', model: FLASH_MODEL, status: 'done', startedAt: started, endedAt: ctx.now() } }),
         })
       }
       s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'agent', title: 'Writer: drafting the report', name: 'writer', model: route.model }, 500))
@@ -252,7 +249,7 @@ export function chatScript(ctx: ScenarioContext): ScriptStep[] {
       s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Ran the code (3 tests passed)', name: 'run_code', detail: '```\n✓ succeeds on 3rd try (912 ms)\n```' }, 1100))
       break
     case 'image':
-      s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Generating the image', name: 'generate_image', model: route.model }, 1800))
+      s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Showing a sample photo', name: 'demo_photo' }, 1800))
       break
     case 'approval':
       s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Drafted the email', name: 'gmail_draft' }, 600))
@@ -261,12 +258,6 @@ export function chatScript(ctx: ScenarioContext): ScriptStep[] {
     case 'artifact':
       s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Created an artifact', name: 'create_artifact' }, 800))
       break
-    case 'council': {
-      const models = request.options?.council ?? []
-      for (const m of models) s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'agent', title: `Asked ${m.split('/').pop()}`, name: 'council', model: m }, 500))
-      s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'check', title: 'Judge merged the answers', name: 'judge' }, 600))
-      break
-    }
     default:
       if (webOn) {
         s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'tool', title: 'Searched the web', name: 'web_search' }, 700))
@@ -340,7 +331,7 @@ export function chatScript(ctx: ScenarioContext): ScriptStep[] {
   }
 
   if (route.effort !== 'quick' || kind === 'research') {
-    s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'check', title: kind === 'research' ? 'Critic checked 6 claims against sources' : 'Checked the answer', name: 'critic', model: 'openai/gpt-5.2-mini' }, 500))
+    s.push(...stepScript(ctx, { id: ctx.id('st-'), kind: 'check', title: kind === 'research' ? 'Critic checked 6 claims against sources' : 'Checked the answer', name: 'critic', model: FLASH_MODEL }, 500))
   }
 
   const learns = !request.options?.incognito && has(text, 'i like', 'i love', 'i prefer', 'my name', 'i live', 'i am ', "i'm ")
@@ -350,8 +341,8 @@ export function chatScript(ctx: ScenarioContext): ScriptStep[] {
   if (ctx.isNewConversation) s.push({ event: { type: 'title', conversationId: ctx.conversationId, title: titleFrom(request.text) } })
 
   const inTok = 800 + request.text.length * 2
-  const outTok = 240 + Math.round(Math.random() * 200)
-  s.push({ event: { type: 'usage', usage: { inputTokens: inTok, outputTokens: outTok, reasoningTokens: thinks ? 380 : undefined, costUsd: Math.round((inTok * 3 + outTok * 15) / 10_000) / 100 } } })
+  const outTok = 240 + Math.round(Math.random() * 200) + (thinks ? 380 : 0)
+  s.push({ event: { type: 'usage', usage: demoUsage(inTok, outTok, thinks ? 380 : undefined) } })
   s.push({ wait: 120 })
   s.push({ call: () => ({ type: 'done', message: { ...ctx.finalMessage(), status: 'complete' } }) })
   return s
