@@ -1,13 +1,9 @@
 # PocketMind
 
-A personal AI chat app for one owner. Bring your own keys (OpenRouter, OpenAI, xAI): every model from every key in
-one picker, streaming replies, on-device memory, saved prompts and assistants, side-by-side model comparison, a PIN
-lock, and an optional end-to-end-encrypted cloud backup. No accounts, no analytics, no monetization.
+PocketMind is a personal AI assistant for one owner.
 
-- **v1 (live):** an installable web app (PWA) at <https://pocketmind-omega.vercel.app>. Everything runs in the
-  browser; keys are only ever sent to their own provider.
-- **v2 (in progress):** a native iOS app plus a private "Brain" server that runs tools, subagents, schedules and
-  connectors on the owner's behalf. See [docs/ROADMAP.md](docs/ROADMAP.md).
+- **[iPhone beta](docs/IPHONE-BETA.md)** uses Expo, React Native and Swift extensions. Connect to your private Brain with its owner token. OpenRouter is the default cloud model provider. Search public sources directly with Exa or ask a research agent to read and cite them. Compare models, organize work by project and inspect or edit what PocketMind remembers. The [memory guide](brain/MEMORY-AND-TRACING.md) explains what stays in Cloudflare and which optional diagnostics can leave it. A TestFlight upload requires Apple signing and an App Store Connect record.
+- **[Web app](https://pocketmind-omega.vercel.app)** runs in your browser with its own provider keys, local IndexedDB data and optional encrypted backup. Its storage is separate from the iPhone Brain.
 
 ## Repo layout
 

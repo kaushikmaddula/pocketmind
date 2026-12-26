@@ -62,20 +62,24 @@ LIVE=1 npx vitest run test/core/live.test.ts   # opt-in live OpenRouter proof (u
 Test projects (`vitest.config.ts`): `test/core/**` and `*.workers.test.ts` run in the Workers runtime; everything
 else under `test/` runs in Node. Tests fake OpenRouter by stubbing `fetch` (see `test/core/helpers.ts`).
 
-## Deploy (brain-core only)
+## Deployment
+
+The Worker includes the model client, [LangGraph planning and memory](MEMORY-AND-TRACING.md), tools, agents and connectors. Run the tests first. Check your account and Worker name before changing the deployment.
 
 ```bash
 cd brain
-npx wrangler deploy
+pnpm exec wrangler deploy --minify --keep-vars --name pocketmind-brain
 ```
 
-Secrets (set once; values live in the macOS Keychain, never in the repo):
+Keep Worker secrets out of the repository and mobile builds.
 
 | Secret | Keychain service | Notes |
 |---|---|---|
 | `OWNER_TOKEN` | `pocketmind-brain-token` | bearer token the apps send |
 | `SECRETS_KEY` | `pocketmind-brain-secrets-key` | 32-byte hex, encrypts connector tokens at rest |
-| `OPENROUTER_API_KEY` | `codex-openrouter-api-key` | a dedicated PocketMind key would be cleaner |
+| `OPENROUTER_API_KEY` | Dedicated key recommended | Default chat, Council, summaries and research synthesis. Check key status with authenticated `GET /v1/diagnostics`. |
+| `EXA_API_KEY` | — | Enables Exa Search and Contents, including standalone `POST /v1/sources` when model credentials are unavailable. |
+| `POCKETMIND_LANGSMITH_KEY` | — | Optional metadata only. Leave tracing disabled unless explicitly authorized. |
 | `EXPO_ACCESS_TOKEN` | — | optional (Expo push works without it at low volume) |
 
 Upload without echoing: `security find-generic-password -s <service> -w | tr -d '\n' | npx wrangler secret put <NAME>`.

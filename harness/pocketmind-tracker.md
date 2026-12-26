@@ -3,7 +3,13 @@
 Read this first. Plan: `docs/ROADMAP.md`. Architecture + agent rules: `docs/ARCHITECTURE-v2.md`.
 Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 
-## Status
+## iPhone beta · 2026-12-26
+
+Integration branch `codex/pocketmind-ios` combines the iPhone app, native extensions and Brain modules. See [the beta guide](../docs/IPHONE-BETA.md) for feature comparisons and the device checklist. The live Brain now uses LangGraph with durable project notes and Exa Search and Contents. LangSmith is off. A direct Exa query and isolated memory save, edit and deletion were verified against the deployed Worker.
+
+The Apple bundle IDs for the app, widgets and share extension are registered. First-time signing and app record creation still require Apple sign-in. Validate the owner's OpenRouter secret before testing chat. The web production branch is unchanged.
+
+## Earlier status
 - Live web app: v1.3.0 at https://pocketmind-omega.vercel.app (Vercel project `pocketmind`; `main` = production).
 - Local checkout: `~/Desktop/01 Projects/pocketmind`. Integration branch: `dev`.
 - v2 (native iOS + Brain server) build started 2026-10-16 with 7 parallel agents.
