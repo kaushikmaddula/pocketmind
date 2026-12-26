@@ -3,6 +3,14 @@
 Read this first. Plan: `docs/ROADMAP.md`. Architecture + agent rules: `docs/ARCHITECTURE-v2.md`.
 Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 
+## TestFlight update · build 7 · 2026-12-27
+
+`39df5bd` built **2.0.0 (7)** with the same native dependencies as 6. Local Release signing, all three targets, App Group, privacy manifests, Apple validation and upload passed. Check App Store Connect for the live availability of internal builds. The last physically verified install is 6.
+
+The follow-up keeps chart metrics across period changes, lets day navigation return to the period total, removes outdated model labels from demo data and keeps Memory search input under native control. TypeScript, uncached lint, 131 mobile tests (2 skipped) and 7 native tests passed. The GitHub Brain and mobile jobs passed. A separate unsigned iPhone CI job could not acquire a hosted Mac. The signed Release build completed despite an Expo Doctor warning about version ranges for 33 installed dependencies.
+
+Simulator verification used the updated JavaScript on the same native code. Tokens survived the 7-to-30-day change, both date arrows worked and the full memory query was retained. Fast history entry immediately after closing source search lost two characters on one of three attempts. On the physical iPhone running 6, four settled queries were exact, but immediate entry lost characters in History and Memory. Retest with rapid physical typing. Keep testing away from notifications and wait for iOS automation authorization. No live permission changes or real-world approvals are needed for this retest.
+
 ## iPhone beta · 2026-12-27
 
 **PocketMind - Personal AI 2.0.0 (6)** from `7f0b053` passed local signed Release, Apple validation and upload, with zero Apple warnings or errors. App Store Connect confirmed INTERNAL_ONLY, VALID and IN_BETA_TESTING in the one-tester private group. The phone was updated via TestFlight and the installed build was verified again with devicectl. No public release. The previous internal build is 5. The production web branch is unchanged.
