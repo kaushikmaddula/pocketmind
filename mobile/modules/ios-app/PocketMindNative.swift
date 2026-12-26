@@ -63,14 +63,15 @@ final class PocketMindNative: Module {
     // MARK: Brain connection (token → shared Keychain, URL → App Group defaults)
 
     Function("setBrainConfig") { (baseURL: String?, token: String?) -> Bool in
-      PMBrainConfig.save(baseURL: baseURL, token: token)
+      let saved = PMBrainConfig.save(baseURL: baseURL, token: token)
+      if !saved || token == nil { PMCacheStore.write(PMSnapshot()) }
       PMWidgets.reload()
-      return PMBrainConfig.load() != nil || (baseURL == nil && token == nil)
+      return saved
     }
 
     Function("getBrainConfigStatus") { () -> [String: Any] in
-      let baseURL = PM.defaults.string(forKey: PM.baseURLKey)
-      return ["connected": PMBrainConfig.load() != nil, "baseURL": baseURL as Any, "hasToken": PMKeychain.get() != nil]
+      let config = PMBrainConfig.load()
+      return ["connected": config != nil, "baseURL": config?.baseURL.absoluteString as Any, "hasToken": config != nil]
     }
 
     // MARK: Widget snapshot

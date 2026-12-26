@@ -1,8 +1,8 @@
 // Loads what was shared, then runs the owner's choice:
-// - Ask PocketMind → save to the App Group inbox and open the app (pocketmind://share/<id>).
+// - Ask PocketMind → save a local draft for review when the app next opens.
 // - Save to Library → post straight to the Brain (URL / note / uploaded file).
 // - Make a task → post a task to the Brain with the shared content in the prompt.
-// Library/task fall back to the inbox + app when the Brain isn't connected yet.
+// Library and task uploads require a separate confirmation and an active shared connection.
 
 import Foundation
 import SwiftUI
@@ -27,21 +27,22 @@ final class ShareModel: ObservableObject {
   @Published private(set) var thumbnail: UIImage?
 
   let payloadId = PMShareInbox.newId()
-  let connected = PMBrainConfig.load() != nil
+  private let initialBrain = PMBrainConfig.load()
+  var connected: Bool { initialBrain != nil }
 
   private let items: [NSExtensionItem]
   private let finish: () -> Void
   private let cancelRequest: () -> Void
-  private let openURL: (URL) -> Bool
 
-  init(items: [NSExtensionItem], finish: @escaping () -> Void, cancel: @escaping () -> Void, openURL: @escaping (URL) -> Bool) {
+  init(items: [NSExtensionItem], finish: @escaping () -> Void, cancel: @escaping () -> Void) {
     self.items = items
     self.finish = finish
     cancelRequest = cancel
-    self.openURL = openURL
   }
 
   var isEmpty: Bool { (text ?? "").isEmpty && urls.isEmpty && files.isEmpty }
+
+  var canSaveDraft: Bool { !isEmpty && files.count <= 8 && files.allSatisfy { $0.size <= 25 * 1024 * 1024 } }
 
   var summary: String {
     var parts: [String] = []
@@ -75,7 +76,9 @@ final class ShareModel: ObservableObject {
     }
     let joined = texts.filter { text in !urls.contains { $0.absoluteString == text } }.joined(separator: "\n\n")
     text = joined.isEmpty ? nil : joined
-    phase = isEmpty ? .failed("Nothing PocketMind can use was shared.") : .ready
+    if isEmpty { phase = .failed("Nothing PocketMind can use was shared.") }
+    else if !canSaveDraft { phase = .failed("Share up to 8 files, each 25 MB or smaller.") }
+    else { phase = .ready }
   }
 
   private func load(_ provider: NSItemProvider, into folder: URL, texts: inout [String]) async {
@@ -166,11 +169,11 @@ final class ShareModel: ObservableObject {
 
   // MARK: Actions
 
-  private func payload(intent: String) -> PMSharedPayload {
+  private func payload() -> PMSharedPayload {
     PMSharedPayload(
       id: payloadId,
       createdAt: Date().timeIntervalSince1970 * 1000,
-      intent: intent,
+      intent: "ask",
       note: note.isEmpty ? nil : note,
       text: text,
       urls: urls.map(\.absoluteString),
@@ -178,23 +181,28 @@ final class ShareModel: ObservableObject {
     )
   }
 
-  /// Hands the payload to the app. The app reads it with `getSharedPayload(id)` and removes it when done.
-  func ask(intent: String = "ask") {
+  /// A share extension cannot rely on opening its containing app. Use only the App Group.
+  func ask() {
+    guard canSaveDraft else { return }
     do {
-      try PMShareInbox.save(payload(intent: intent))
+      try PMShareInbox.save(payload())
+      phase = .done("Draft saved on this iPhone. Open PocketMind to review it before sending.")
     } catch {
-      phase = .failed("Couldn't hand this to PocketMind: \(error.localizedDescription)")
-      return
-    }
-    if openURL(PMLink.share(payloadId)) {
-      finish()
-    } else {
-      phase = .done("Saved. Open PocketMind to continue.")
+      phase = .failed("Couldn’t save the draft. Check your PocketMind installation.")
     }
   }
 
+  private func confirmedClient() -> PMBrainClient? {
+    guard phase == .ready, let initialBrain, let client = PMBrainClient.configured(timeout: 60),
+          initialBrain.baseURL == client.config.baseURL, initialBrain.token == client.config.token else {
+      phase = .failed("Extension access changed. Save a local draft instead.")
+      return nil
+    }
+    return client
+  }
+
   func saveToLibrary() {
-    guard let client = PMBrainClient.configured(timeout: 60) else { return ask(intent: "library") }
+    guard let client = confirmedClient() else { return }
     phase = .working("Saving to Library…")
     Task {
       do {
@@ -202,13 +210,11 @@ final class ShareModel: ObservableObject {
         for url in urls { ids.append(try await client.addURL(url.absoluteString).id) }
         for file in files { ids.append(try await client.addFile(attachmentId: try await upload(file, client).id).id) }
         let body = [note, text ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
-        if !body.isEmpty && (urls.isEmpty && files.isEmpty || text != nil) {
+        if !body.isEmpty {
           ids.append(try await client.addNote(title: PMText.title(from: note.isEmpty ? body : note), text: body).id)
         }
         PMShareInbox.remove(payloadId)
         phase = .done(ids.count == 1 ? "Saved to Library" : "Saved \(ids.count) items to Library")
-        try? await Task.sleep(nanoseconds: 900_000_000)
-        finish()
       } catch {
         phase = .failed(error.localizedDescription)
       }
@@ -216,7 +222,7 @@ final class ShareModel: ObservableObject {
   }
 
   func makeTask() {
-    guard let client = PMBrainClient.configured(timeout: 60) else { return ask(intent: "task") }
+    guard let client = confirmedClient() else { return }
     phase = .working("Creating task…")
     Task {
       do {
@@ -234,9 +240,7 @@ final class ShareModel: ObservableObject {
           snapshot.tasks = Array(snapshot.tasks.prefix(3))
         }
         PMShareInbox.remove(payloadId)
-        phase = .done("Task started. PocketMind will notify you.")
-        try? await Task.sleep(nanoseconds: 1_100_000_000)
-        finish()
+        phase = .done("Task started. Check Tasks in PocketMind for progress.")
       } catch {
         phase = .failed(error.localizedDescription)
       }

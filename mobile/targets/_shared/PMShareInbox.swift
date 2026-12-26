@@ -1,4 +1,4 @@
-// Share inbox: the share extension drops payloads here and opens the app with pocketmind://share/<id>.
+// Share inbox: the share extension saves a local draft here for the next launch or unlock.
 // Layout: <App Group>/Inbox/<id>/payload.json plus any copied files in the same folder.
 // TypeScript mirror: `SharedPayload` in mobile/src/native/types.ts.
 

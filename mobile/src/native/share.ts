@@ -1,8 +1,7 @@
 /**
- * Payloads from the share extension. "Ask PocketMind" opens the app at /share/<id>; the screen reads the payload,
- * uploads files (`uri` is a file:// URL in the App Group), starts the chat, then calls removeSharedPayload(id).
- * "Save to Library" and "Make a task" post straight to the Brain from the extension, so they only land here when
- * the Brain wasn't connected yet (intent 'library' | 'task').
+ * The share extension writes chat drafts to the local App Group inbox.
+ * PocketMind opens the next draft for review after launch or unlock.
+ * A separately confirmed Library save or task goes directly to the Brain.
  */
 import { native, type RawSharedPayload } from './bridge'
 import type { SharedPayload } from './types'

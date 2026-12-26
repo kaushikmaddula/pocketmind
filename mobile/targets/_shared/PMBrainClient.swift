@@ -210,6 +210,7 @@ final class PMBrainClient {
     async let tasks = try? runningTasks()
     async let brief = try? briefing()
     let (a, t, b) = await (approvals, tasks, brief)
+    guard PMBrainConfig.load() == config else { return }
     PMCacheStore.update { snapshot in
       if let a {
         snapshot.pendingApprovals = a.count

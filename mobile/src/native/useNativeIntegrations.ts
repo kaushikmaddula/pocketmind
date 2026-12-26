@@ -9,10 +9,12 @@
  *     ...
  *   }
  */
-import { router } from 'expo-router'
+import { router, useGlobalSearchParams } from 'expo-router'
 import { useEffect, useRef } from 'react'
 import { AppState, Platform } from 'react-native'
 
+import { kv } from '@/lib/kv'
+import { useLock } from '@/state/lock'
 import { routeForLink, links } from './links'
 import { listenForNotificationTaps, setForegroundPresentation, setupNotificationCategories } from './push'
 import { listenForQuickActions } from './quickActions'
@@ -22,14 +24,16 @@ export interface NativeIntegrationOptions {
   /** defaults to expo-router's router.push */
   navigate?: (route: string) => void
   onApprovalDecided?: (event: { approvalId: string; decision: 'approve' | 'reject'; ok: boolean }) => void
-  /** open shares newer than this that the app hasn't shown yet (default 10 min) */
+  /** open shares newer than this that the app hasn't shown yet (default 7 days, matching the native inbox) */
   recentShareMs?: number
 }
 
 export function useNativeIntegrations(options: NativeIntegrationOptions = {}): void {
   const optionsRef = useRef(options)
   useEffect(() => { optionsRef.current = options }, [options])
-  const seenShares = useRef(new Set<string>())
+  const { shareId } = useGlobalSearchParams<{ shareId?: string }>()
+  const currentShare = useRef(shareId)
+  useEffect(() => { currentShare.current = shareId }, [shareId])
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return
@@ -43,25 +47,50 @@ export function useNativeIntegrations(options: NativeIntegrationOptions = {}): v
     const stopTaps = listenForNotificationTaps(navigate, (event) => optionsRef.current.onApprovalDecided?.(event))
     const stopQuickActions = listenForQuickActions(navigate)
 
-    // If the share extension couldn't open the app (or the owner opened it later), pick up the newest share.
+    // The extension writes a local draft and never launches the host app. Wait for the
+    // navigator and Face ID before presenting one draft. Leave files intact for uploads.
+    let timer: ReturnType<typeof setTimeout> | undefined
     const checkShares = () => {
-      const maxAge = optionsRef.current.recentShareMs ?? 10 * 60 * 1000
-      // Shares younger than 3 s were opened by their own pocketmind://share/<id> deep link — don't open twice.
-      const fresh = listSharedPayloads().filter((payload) => {
-        const age = Date.now() - payload.createdAt
-        return payload.intent === 'ask' && age > 3000 && age < maxAge && !seenShares.current.has(payload.id)
-      })
-      const newest = fresh[fresh.length - 1]
-      if (!newest) return
-      fresh.forEach((payload) => seenShares.current.add(payload.id))
-      const route = routeForLink(links.share(newest.id))
-      if (route) navigate(route)
+      const { locked, covered, authenticating } = useLock.getState()
+      if (AppState.currentState !== 'active' || locked || covered || authenticating) return
+      const now = Date.now()
+      const maxAge = optionsRef.current.recentShareMs ?? 7 * 24 * 60 * 60 * 1000
+      const drafts = listSharedPayloads().filter(({ id, intent, createdAt }) =>
+        intent === 'ask' && /^s\d+-[a-f0-9]{6}$/.test(id) && createdAt <= now && now - createdAt < maxAge)
+      const key = 'pm.share.reviewed'
+      const seen = new Set(kv.get<string[]>(key, []))
+      const active = drafts.find(({ id }) => id === currentShare.current)
+      if (active) {
+        seen.add(active.id)
+      } else {
+        const newest = drafts.slice().reverse().find(({ id }) => !seen.has(id))
+        if (newest) {
+          const route = routeForLink(links.share(newest.id))
+          if (!route) return
+          if (optionsRef.current.navigate) optionsRef.current.navigate(route)
+          else router.push(route as never)
+          seen.add(newest.id)
+        }
+      }
+      // Remember only IDs still in the inbox. No shared text, file paths or links go into preferences.
+      if (seen.size) kv.set(key, drafts.filter(({ id }) => seen.has(id)).map(({ id }) => id))
     }
+    const scheduleCheck = () => {
+      clearTimeout(timer)
+      timer = setTimeout(checkShares, 300)
+    }
+    scheduleCheck()
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') checkShares()
+      if (state === 'active') scheduleCheck()
+    })
+    const unsubscribe = useLock.subscribe((state, previous) => {
+      if ((previous.locked || previous.covered || previous.authenticating)
+        && !state.locked && !state.covered && !state.authenticating) scheduleCheck()
     })
 
     return () => {
+      clearTimeout(timer)
+      unsubscribe()
       stopTaps()
       stopQuickActions()
       appState.remove()

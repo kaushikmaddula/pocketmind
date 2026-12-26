@@ -1,11 +1,20 @@
 // The compact share sheet. System colours + the PocketMind accent, so it follows light/dark mode.
-// Visual polish waits for the owner's reference images; this keeps to the v1 design language.
 
 import SwiftUI
 
 struct ShareSheetView: View {
   @ObservedObject var model: ShareModel
   @FocusState private var noteFocused: Bool
+  private enum Action: String, Identifiable {
+    case library = "Save to Library"
+    case task = "Start task"
+    var id: String { rawValue }
+  }
+  @State private var pending: Action?
+  private var busy: Bool {
+    if case .working = model.phase { return true }
+    return false
+  }
 
   var body: some View {
     NavigationStack {
@@ -15,9 +24,22 @@ struct ShareSheetView: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             Button(isDone ? "Done" : "Cancel") { model.close() }
+              .disabled(busy)
               .accessibilityLabel(isDone ? "Done" : "Cancel sharing")
           }
         }
+    }
+    .alert(item: $pending) { action in
+      Alert(
+        title: Text(action == .library ? "Save to your Library?" : "Start a background task?"),
+        message: Text(action == .library
+          ? "Your Brain will receive the shared items and note. Exa receives any web links to read them."
+          : "Your Brain will receive the shared items and note. The task may use paid AI models and search with Exa."),
+        primaryButton: .default(Text(action.rawValue)) {
+          if action == .library { model.saveToLibrary() } else { model.makeTask() }
+        },
+        secondaryButton: .cancel()
+      )
     }
   }
 
@@ -38,8 +60,8 @@ struct ShareSheetView: View {
     case .failed(let message):
       VStack(spacing: 16) {
         status(symbol: "exclamationmark.triangle.fill", tint: .orange, message: message)
-        if !model.isEmpty {
-          Button("Open in PocketMind instead") { model.ask() }
+        if model.canSaveDraft {
+          Button("Save as a local draft") { model.ask() }
             .buttonStyle(.bordered)
         }
       }
@@ -55,12 +77,14 @@ struct ShareSheetView: View {
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .accessibilityLabel("Note or question")
           VStack(spacing: 10) {
-            action("Ask PocketMind", symbol: "sparkles", primary: true) { model.ask() }
-            action("Save to Library", symbol: "books.vertical") { model.saveToLibrary() }
-            action("Make a task", symbol: "checklist") { model.makeTask() }
+            action("Save chat draft", symbol: "square.and.pencil", primary: true) { model.ask() }
+            if model.connected {
+              action("Save to Library", symbol: "books.vertical") { pending = .library }
+              action("Make a task", symbol: "checklist") { pending = .task }
+            }
           }
           if !model.connected {
-            Text("Library and tasks open the app until PocketMind is connected to your Brain.")
+            Text("To save to your Library or start tasks here, enable Siri and widgets in PocketMind’s connection settings.")
               .font(.footnote)
               .foregroundStyle(.secondary)
           }

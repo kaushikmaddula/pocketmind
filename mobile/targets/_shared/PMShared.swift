@@ -21,72 +21,53 @@ enum PM {
   }
 }
 
-// MARK: - Keychain (owner token)
-
-/// Stores secrets in the Keychain under the App Group, so widgets, Siri intents and the share extension can call
-/// the Brain. `AfterFirstUnlock` lets widgets refresh while the phone is locked.
-enum PMKeychain {
-  private static func baseQuery(account: String, group: String?) -> [String: Any] {
-    var query: [String: Any] = [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: PM.keychainService,
-      kSecAttrAccount as String: account,
-    ]
-    if let group { query[kSecAttrAccessGroup as String] = group }
-    return query
-  }
-
-  @discardableResult
-  static func set(_ value: String?, account: String = PM.tokenAccount) -> Bool {
-    // Try the shared group first; fall back to the app's own keychain when the entitlement is missing
-    // (errSecMissingEntitlement on unsigned builds) so the app itself keeps working.
-    for group in [PM.appGroup, nil] as [String?] {
-      let query = baseQuery(account: account, group: group)
-      SecItemDelete(query as CFDictionary)
-      guard let value else { return true }
-      var add = query
-      add[kSecValueData as String] = Data(value.utf8)
-      add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-      let status = SecItemAdd(add as CFDictionary, nil)
-      if status == errSecSuccess { return true }
-      if status != errSecMissingEntitlement { return false }
-    }
-    return false
-  }
-
-  static func get(account: String = PM.tokenAccount) -> String? {
-    for group in [PM.appGroup, nil] as [String?] {
-      var query = baseQuery(account: account, group: group)
-      query[kSecReturnData as String] = true
-      query[kSecMatchLimit as String] = kSecMatchLimitOne
-      var item: CFTypeRef?
-      if SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data {
-        return String(data: data, encoding: .utf8)
-      }
-    }
-    return nil
-  }
-}
-
 // MARK: - Brain connection settings
 
-struct PMBrainConfig {
-  var baseURL: URL
-  var token: String
+/// Store the address and token together so an extension never reads a new URL with
+/// the previous connection's token. Never fall back to an app-only keychain item.
+struct PMBrainConfig: Codable, Equatable {
+  let baseURL: URL
+  let token: String
 
-  static func load() -> PMBrainConfig? {
-    guard let raw = PM.defaults.string(forKey: PM.baseURLKey), let url = URL(string: raw),
-          let token = PMKeychain.get(), !token.isEmpty else { return nil }
-    return PMBrainConfig(baseURL: url, token: token)
+  private static var query: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: PM.keychainService,
+      kSecAttrAccount as String: PM.tokenAccount,
+      kSecAttrAccessGroup as String: PM.appGroup,
+    ]
   }
 
-  static func save(baseURL: String?, token: String?) {
-    if let baseURL, !baseURL.isEmpty {
-      PM.defaults.set(baseURL.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "/+$", with: "", options: .regularExpression), forKey: PM.baseURLKey)
-    } else {
-      PM.defaults.removeObject(forKey: PM.baseURLKey)
-    }
-    PMKeychain.set(token)
+  static func load() -> PMBrainConfig? {
+    guard PM.containerURL != nil else { return nil }
+    var read = query
+    read[kSecReturnData as String] = true
+    read[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(read as CFDictionary, &item) == errSecSuccess,
+          let data = item as? Data,
+          let config = try? JSONDecoder().decode(Self.self, from: data),
+          config.baseURL.scheme == "https", config.baseURL.host != nil,
+          !config.token.isEmpty else { return nil }
+    return config
+  }
+
+  static func save(baseURL: String?, token: String?) -> Bool {
+    PM.defaults.removeObject(forKey: PM.baseURLKey)
+    let status = SecItemDelete(query as CFDictionary)
+    guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+    if baseURL == nil && token == nil { return true }
+    guard PM.containerURL != nil, let token, !token.isEmpty,
+          let baseURL, let url = URL(string: baseURL),
+          url.scheme == "https", url.host != nil, url.user == nil, url.password == nil,
+          url.query == nil, url.fragment == nil else { return false }
+    let config = Self(baseURL: url, token: token)
+    guard let data = try? JSONEncoder().encode(config) else { return false }
+    var add = query
+    add[kSecValueData as String] = data
+    add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    guard SecItemAdd(add as CFDictionary, nil) == errSecSuccess else { return false }
+    return load() == config
   }
 }
 

@@ -1,6 +1,6 @@
 /**
  * Share the Brain URL + owner token with widgets, Siri intents, push actions and the share extension.
- * The token goes to the Keychain (App Group access group, readable after first unlock); the URL to the App Group.
+ * The URL and token share one device-only Keychain entry that is readable after first unlock.
  * Call setBrainConfig() whenever the owner connects or changes the Brain, and clearBrainConfig() on disconnect.
  */
 import { native } from './bridge'

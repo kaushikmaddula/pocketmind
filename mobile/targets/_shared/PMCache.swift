@@ -71,7 +71,7 @@ enum PMCacheStore {
   }
 
   static func read() -> PMSnapshot {
-    guard let url = fileURL, let data = try? Data(contentsOf: url),
+    guard PMBrainConfig.load() != nil, let url = fileURL, let data = try? Data(contentsOf: url),
           let snapshot = try? JSONDecoder().decode(PMSnapshot.self, from: data) else { return PMSnapshot() }
     return snapshot
   }
@@ -91,9 +91,11 @@ enum PMCacheStore {
 
   /// Read-modify-write used by native code (Siri, push actions, widget refresh).
   static func update(_ change: (inout PMSnapshot) -> Void) {
+    guard let config = PMBrainConfig.load() else { return }
     var snapshot = read()
     change(&snapshot)
     snapshot.updatedAt = Date().timeIntervalSince1970 * 1000
+    guard PMBrainConfig.load() == config else { return }
     write(snapshot)
   }
 }
