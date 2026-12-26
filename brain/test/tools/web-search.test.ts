@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { localizeQuery, webSearch } from '../../src/tools/web-search'
+import { localizeQuery, sourceSearch, webSearch } from '../../src/tools/web-search'
 import { fakeCtx, fakeFetch } from './helpers'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -95,4 +95,15 @@ describe('Exa web search', () => {
     expect(localizeQuery('price in Dubai', 'in')).toBe('price in Dubai')
     expect(localizeQuery('latest news', 'in')).toBe('latest news')
   })
+})
+
+it('returns dated excerpts directly from Exa without a model call and meters the search', async () => {
+  const f = fakeFetch([[endpoint, () => Response.json({ results: [example, example] })]])
+  vi.stubGlobal('fetch', f)
+  const ctx = fakeCtx()
+  const sources = await sourceSearch({ query: 'Public report', site: 'example.org' }, ctx)
+  expect(sources).toHaveLength(1)
+  expect(sources[0]).toMatchObject({ title: 'Report', published: '2026-10-16T08:00:00.000Z', url: example.url })
+  expect(f.calls.map((c) => c.url)).toEqual([endpoint])
+  expect(ctx.charges[0]?.feature).toBe('web_search')
 })

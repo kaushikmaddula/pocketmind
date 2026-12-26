@@ -33,6 +33,7 @@ interface Props {
   selectedAssistantId?: string
   onPickAssistant(id: string): void
   bottomInset: number
+  onSources?: () => void
   onResearch?: () => void
   onCouncil?: () => void
   onAttach(): void
@@ -42,7 +43,7 @@ interface Props {
 }
 
 /** Shortcuts change modes or open a picker. They never submit a message or overwrite a draft. */
-export function EmptyChat({ incognito, assistants, selectedAssistantId, onPickAssistant, bottomInset, onResearch, onCouncil, onAttach, onUsage, onTasks, onMemory }: Props) {
+export function EmptyChat({ incognito, assistants, selectedAssistantId, onPickAssistant, bottomInset, onSources, onResearch, onCouncil, onAttach, onUsage, onTasks, onMemory }: Props) {
   const { c } = useTheme()
   const divider = <View style={{ height: 1, marginLeft: 51, backgroundColor: c.border }} />
   return (
@@ -66,6 +67,12 @@ export function EmptyChat({ incognito, assistants, selectedAssistantId, onPickAs
         ) : null}
       </View>
       <View style={{ marginHorizontal: 20, overflow: 'hidden', borderRadius: radius.xl, borderCurve: 'continuous', backgroundColor: c.surface }}>
+        {onSources ? (
+          <>
+            <Shortcut icon="magnifyingglass" label="Find sources" hint="Search Exa directly without a model call" onPress={onSources} />
+            {divider}
+          </>
+        ) : null}
         {onResearch ? (
           <>
             <Shortcut icon="globe" label="Deep research" hint="Search with Exa and compare sources" onPress={onResearch} />

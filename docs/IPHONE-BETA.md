@@ -14,6 +14,12 @@ Product documentation reviewed through Exa on December 26, 2026. The references 
 | [Perplexity research and council](https://www.perplexity.ai/help-center/en/articles/2026102603-deep-research-and-model-council-in-computer) | Gather sources for a factual question or compare independent answers | Separate Research and Council modes. Research uses Exa. Council compares selected OpenRouter models without web tools. |
 | [Gemini Gems](https://support.google.com/gemini/answer/15146780?co=GENIE.Platform%3DiOS&hl=en) and [Live](https://support.google.com/gemini/answer/15274899?co=GENIE.Platform%3DiOS&hl=en) | Reusable instructions and quick camera access | Custom assistants, iOS camera shortcut and image attachments. Continuous two-way voice and live screen sharing are outside this build. |
 
+## Search without a model
+
+Choose **Find sources** in a new chat or **Search with Exa** in the drawer. Only your query and optional domain, date and regional filters are used. The Brain checks your budget and asks Exa for up to seven sources, with excerpts and publication dates when available. This works independently of the OpenRouter key. Tap a result to read the original page, share its link or add it to the Library. Saving a page starts a separate background import that may use OpenRouter for a summary.
+
+Under Settings → Brain connection, **Check connection** verifies OpenRouter separately from the server. A reachable Brain can have a rejected model key.
+
 ## Personal data and cost
 
 - Real connections require HTTPS. A missing server endpoint returns an error. The separately selected demo uses sample data.

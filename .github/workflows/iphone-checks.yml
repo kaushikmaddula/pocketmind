@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: pocketmind-iphone-${{ github.ref }}
+  group: pocketmind-iphone-${{ github.sha }}
   cancel-in-progress: true
 env:
   EXPO_NO_TELEMETRY: '1'

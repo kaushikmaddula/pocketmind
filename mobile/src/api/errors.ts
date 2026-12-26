@@ -42,6 +42,9 @@ export function errorCopy(err: unknown): string {
       return 'Too many requests right now. Wait a moment and try again.'
     case 'budget_exceeded':
       return 'Your spending cap was reached. Raise it in Settings → Budget.'
+    case 'provider_error':
+      if (/OpenRouter rejected|OPENROUTER_API_KEY/.test(e.message)) return 'The Brain needs a working OpenRouter key. You can still use Find sources for direct Exa search.'
+      return e.message
     case 'model_unavailable':
       return "That model isn't available right now. Try another one."
     case 'context_too_long':

@@ -576,3 +576,15 @@ export interface ImportResult {
   memories: number
   assistants: number
 }
+
+/** Direct Exa results, independent of chat generation and memory. */
+export interface SourceQuery {
+  query: string
+  site?: string
+  recency?: 'day' | 'week' | 'month' | 'year' | 'any'
+}
+export interface SourceHit extends Citation {
+  title: string
+  snippet: string
+  published?: string
+}

@@ -19,7 +19,8 @@ import {
 import type { BrainCore } from './core'
 import { importWebBackup } from './importer'
 import { registerDevice, sendPush } from './push'
-import { usageSummary } from './usage'
+import { sourceSearch } from '../tools/web-search'
+import { createLedger, usageSummary } from './usage'
 import { VERSION, badRequest, isObj, json, notFound, readJson } from './util'
 
 export function coreRoutes(core: BrainCore): Route[] {
@@ -41,7 +42,7 @@ export function coreRoutes(core: BrainCore): Route[] {
             'resume',
             'branches',
             'project_memory',
-            ...(core.env.EXA_API_KEY?.trim() ? ['web_search', 'research'] : []),
+            ...(core.env.EXA_API_KEY?.trim() ? ['web_search', 'research', 'source_search'] : []),
             'langgraph',
             ...(core.env.POCKETMIND_TRACE_METADATA === 'true' && core.env.POCKETMIND_LANGSMITH_KEY?.trim() ? ['langsmith_metadata'] : []),
             'search',
@@ -57,6 +58,22 @@ export function coreRoutes(core: BrainCore): Route[] {
         }
         if (s.ownerName) me.name = s.ownerName
         return json(me)
+      },
+    },
+
+    // Owner-initiated Exa search. No model prompt, memory lookup or chat history.
+    {
+      method: 'POST',
+      path: '/v1/sources',
+      handler: async (req, _, ctx) => {
+        const body = await readJson(req)
+        if (!isObj(body) || typeof body.query !== 'string' || !body.query.trim()) throw badRequest('Enter a public search query.')
+        const ledger = createLedger(db, ctx.settings, undefined)
+        ledger.check()
+        const results = await sourceSearch({ query: body.query, site: body.site, recency: body.recency, count: 7 }, {
+          env: ctx.env, signal: req.signal, now: ctx.now, settings: ctx.settings, chargeUsage: ledger.charge,
+        })
+        return Response.json({ results }, { headers: { 'Cache-Control': 'private, no-store' } })
       },
     },
 

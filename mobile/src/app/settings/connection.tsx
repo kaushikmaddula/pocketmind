@@ -38,6 +38,7 @@ export default function ConnectionScreen() {
     } catch { toast('Could not register. Check your connection and retry.', 'error') }
     finally { setRegistering(false) }
   }
+  const [provider, setProvider] = useState<string>()
   const [checking, setChecking] = useState(false)
   const [changing, setChanging] = useState(false)
   const isMock = url === MOCK_URL
@@ -45,8 +46,18 @@ export default function ConnectionScreen() {
   const check = async () => {
     setChecking(true)
     await useConnection.getState().refreshMe()
-    setChecking(false)
     const err = useConnection.getState().meError
+    setProvider(undefined)
+    if (client && !isMock && !err) {
+      try {
+        const { openrouter } = await client.transport.request<{openrouter: {ok: boolean; ms: number; error?: string}}>('GET', '/diagnostics')
+        if (useConnection.getState().client === client) {
+          setProvider(openrouter.ok ? 'Key accepted · ' + openrouter.ms + ' ms'
+            : /401|403/.test(openrouter.error ?? '') ? 'Key rejected. Update the OpenRouter secret on your Brain.' : 'Unavailable. Check again later.')
+        }
+      } catch { setProvider('Unable to verify the provider.') }
+    }
+    setChecking(false)
     toast(err ? `Not reachable: ${err}` : 'Connected', err ? 'error' : 'success')
   }
 
@@ -73,6 +84,9 @@ export default function ConnectionScreen() {
           <ListRow icon="bell" label={registering ? 'Registering…' : 'Enable notifications'} disabled={registering} description="Ask iOS for alerts about approvals and tasks." onPress={() => void enableAlerts()} />
         </ListGroup>
       ) : null}
+      {!isMock ? <ListGroup title="Cloud model provider">
+        <ListRow icon="key" label="OpenRouter" description={provider ?? 'Use Check connection to validate the server key.'} />
+      </ListGroup> : null}
       <Button label="Check connection" variant="secondary" icon="arrow.clockwise" loading={checking} onPress={() => void check()} />
       {changing ? (
         <View style={{ gap: 12 }}>
@@ -85,6 +99,7 @@ export default function ConnectionScreen() {
             onPaired={() => {
               useChatRuntime.getState().reset()
               qc.clear()
+              setProvider(undefined)
               setChanging(false)
               toast('Switched', 'success')
               router.replace('/')

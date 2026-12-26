@@ -30,6 +30,8 @@ import type {
   Project,
   Schedule,
   SearchHit,
+  SourceHit,
+  SourceQuery,
   StyleCard,
   Task,
   TaskCreate,
@@ -70,6 +72,10 @@ export class BrainClient {
 
   fileSource(url: string): FileSource {
     return this.transport.fileSource(url)
+  }
+
+  sources(body: SourceQuery, signal?: AbortSignal): Promise<{ results: SourceHit[] }> {
+    return this.transport.request('POST', '/sources', { body, signal })
   }
 
   // ── health / identity

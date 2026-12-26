@@ -18,7 +18,7 @@ import { confirm, prompt, showMenu } from '@/components/menu'
 import { AppText } from '@/components/text'
 import { toast } from '@/components/toast'
 import { useChatRuntime } from '@/features/chat/runtime'
-import { getClient } from '@/state/connection'
+import { getClient, useConnection } from '@/state/connection'
 import { useOnline } from '@/state/network'
 import { alpha, radius, useTheme } from '@/theme'
 import { groupConversations } from './grouping'
@@ -127,6 +127,7 @@ const ConversationRow = memo(function ConversationRow({ conversation, active, sn
 export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: unknown): void } }) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
+  const sourceSearch = useConnection((s) => s.me?.features.includes('source_search'))
   const pathname = usePathname()
   const online = useOnline()
   const [query, setQuery] = useState('')
@@ -222,6 +223,7 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
           query ? undefined : (
             <View style={{ paddingHorizontal: 8, paddingBottom: 8 }}>
               <NavRow icon="square.and.pencil" label="New chat" onPress={() => openChat('new')} />
+              {sourceSearch ? <NavRow icon="globe" label="Search with Exa" onPress={() => go('/sources')} /> : null}
               <NavRow icon="tray" label="Tasks" badge={running} onPress={() => go('/tasks')} />
               <NavRow icon="hand.raised" label="Approvals" badge={pending} onPress={() => go('/approvals')} />
               <NavRow icon="folder" label="Projects" onPress={() => go('/projects')} />

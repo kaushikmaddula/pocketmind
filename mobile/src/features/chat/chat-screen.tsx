@@ -354,6 +354,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       {empty && !loading && id === 'new' ? (
         <EmptyChat
           incognito={memoryOff}
+          onSources={me?.features.includes('source_search') ? () => router.push('/sources') : undefined}
           onResearch={capabilities.research ? () => composer.current?.research() : undefined}
           onCouncil={capabilities.council ? () => composer.current?.council() : undefined}
           onAttach={() => composer.current?.attach()}

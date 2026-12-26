@@ -90,6 +90,7 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/tools" />
                 <Stack.Screen name="settings/usage" />
                 <Stack.Screen name="style" />
+                <Stack.Screen name="sources" />
                 <Stack.Screen name="tasks/[id]" />
                 <Stack.Screen name="tasks/index" />
               </Stack.Protected>
