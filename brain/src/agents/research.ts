@@ -1,5 +1,5 @@
 /**
- * Deep research: planner → 3–8 parallel researchers → writer (streamed, cited) → critic.
+ * Deep research: planner → 1–3 bounded researchers → writer (streamed, cited) → critic.
  * Used both inside a chat turn (TurnPlan.delegate = 'research') and as a background task (POST /v1/tasks).
  */
 import type { Citation } from '../../../shared/protocol'
@@ -49,11 +49,9 @@ export function evidenceTranscript(out: Pick<ResearchOutcome, 'findings' | 'cita
   ]
 }
 
-const DEPTH: Record<ResearchDepth, { agents: number; steps: number; budget: number }> = {
-  quick: { agents: 3, steps: 4, budget: 0.04 },
-  standard: { agents: 5, steps: 6, budget: 0.08 },
-  deep: { agents: 8, steps: 8, budget: 0.12 },
-}
+// Each angle gets a single Exa search and a Flash pass. Leave room in the
+// Worker's request allowance and the owner's budget for synthesis and review.
+const ANGLES: Record<ResearchDepth, number> = { quick: 1, standard: 2, deep: 3 }
 
 interface Plan {
   questions: { question: string; why?: string }[]
@@ -163,7 +161,7 @@ export function writerPrompt(question: string, findings: string, sources: Citati
 }
 
 export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promise<ResearchOutcome> {
-  const depth = DEPTH[opts.depth ?? 'standard']
+  const angles = ANGLES[opts.depth ?? 'standard'] ?? ANGLES.standard
   let usage = emptyUsage()
   let calls = 0
 
@@ -181,20 +179,22 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
 
   // 1. plan
   const planStep = ctx.step('plan', 'Planning the research', { parentId: opts.parentStepId, model: GENERATION_MODEL })
-  const { plan } = await planResearch(ctx, original, depth.agents)
+  const { plan } = await planResearch(ctx, original, angles)
   calls++
   planStep.done(plan.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n'))
 
-  // 2. researchers in parallel (capped so we don't open 8 OpenRouter streams at once from one DO)
-  const group = ctx.step('agent', `Researching ${plan.questions.length} angles in parallel`, { name: 'research', parentId: opts.parentStepId })
-  const settled = await mapLimit(plan.questions, 4, (q) =>
+  // 2. Ground each angle up front. Never expose extra search or fetch tools to these passes.
+  const group = ctx.step('agent', plan.questions.length === 1 ? 'Researching one angle' : `Researching ${plan.questions.length} angles`, { name: 'research', parentId: opts.parentStepId })
+  const settled = await mapLimit(plan.questions, 2, (q) =>
     runAgent(
       {
         role: 'researcher',
         task: q.question,
         context: `Overall question from the owner: ${opts.question}${q.why ? `\nWhy this angle matters: ${q.why}` : ''}`,
-        maxSteps: depth.steps,
-        budgetUsd: depth.budget,
+        // ground() retrieves Exa evidence even when no follow-up tools are offered.
+        tools: [],
+        maxSteps: 1,
+        budgetUsd: 0.04,
         parentStepId: group.id,
       },
       ctx,
@@ -235,23 +235,33 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   let text = ''
   let writerUsage: Usage | undefined
   let finalModel: string = writerModel
-  for await (const chunk of ctx.models.stream({ model: writerModel, messages, feature: 'research', maxTokens: 6000, signal: ctx.signal })) {
-    if (chunk.type === 'text') {
-      text += chunk.delta
-      if (opts.stream) ctx.emit({ type: 'text', delta: chunk.delta })
-    } else if (chunk.type === 'usage') {
-      writerUsage = chunk.usage
-      finalModel = chunk.model || writerModel
+  const issues: string[] = []
+  try {
+    for await (const chunk of ctx.models.stream({ model: writerModel, messages, feature: 'research', maxTokens: 6000, signal: ctx.signal })) {
+      if (chunk.type === 'text') {
+        text += chunk.delta
+        if (opts.stream) ctx.emit({ type: 'text', delta: chunk.delta })
+      } else if (chunk.type === 'usage') {
+        writerUsage = chunk.usage
+        finalModel = chunk.model || writerModel
+      }
     }
+  } catch (err) {
+    if (ctx.signal.aborted || !(err instanceof BrainError) || !['provider_error', 'rate_limited'].includes(err.code)) throw err
+    // Do not present a partial stream or unreviewed agent output as a finished report.
+    text = ''
   }
   calls++
   // ctx.models charges the budget itself; we only total it for the step/task
   if (writerUsage) usage = addUsage(usage, writerUsage)
   writeStep.update({ costUsd: writerUsage?.costUsd })
-  writeStep.done(`${text.length.toLocaleString('en-IN')} characters, ${sources.length} sources`)
+  if (text.trim()) writeStep.done(`${text.length.toLocaleString('en-IN')} characters, ${sources.length} sources`)
+  else {
+    issues.push('The final report could not be completed.')
+    writeStep.fail(issues[0]!)
+  }
 
   // 4. critic
-  const issues: string[] = []
   if (text.trim()) {
     const criticModel = GENERATION_MODEL
     const check = ctx.step('check', 'Checking the answer against the sources', { parentId: opts.parentStepId, model: criticModel })
@@ -291,7 +301,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   }
 
   if (!text.trim()) {
-    text = findingsOut.map((r) => r.text).join('\n\n')
+    text = `**Report incomplete.** Exa found ${sources.length === 1 ? 'one source' : sources.length + ' sources'}, but DeepSeek couldn’t finish the answer. **Next step** — open the sources below or retry the question.`
     if (opts.stream) ctx.emit({ type: 'replace', text })
   }
   if (sources.length && opts.stream) ctx.emit({ type: 'citations', citations: sources })

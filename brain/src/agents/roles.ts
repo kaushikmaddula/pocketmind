@@ -51,7 +51,7 @@ export const ROLES: Record<AgentRole, RolePreset> = {
     budgetUsd: 0.08,
     brief: [
       'You research ONE angle of a bigger question and return verified findings with sources.',
-      'Start with web_search. Read the most authoritative sources using web_fetch. Use fresh=true for volatile claims. Cross-check with independent primary sources as needed, then stop.',
+      'Use the supplied Exa results first. If no tools are available, report from these excerpts now and identify gaps. Only when web_fetch is available, inspect authoritative sources as needed.',
       'Prefer primary sources (official sites, docs, filings, manufacturer pages, government data) over blogs and SEO pages. Check dates; flag anything older than a year when recency matters.',
       'For India-specific questions use Indian sources and prices in ₹.',
       'Output format:',

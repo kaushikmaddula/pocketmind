@@ -1,12 +1,12 @@
 # How PocketMind remembers
 
-A normal chat turn runs a [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/graph-api) planner on the Brain. One node chooses a model and a chat, research or council route. A second node looks up relevant notes in parallel. The final node combines that decision with allowed context and prepares the prompt. The existing run engine streams the result, supports stop and reconnect, and enforces tool approvals.
+A normal chat turn runs a [LangGraph](https://docs.langchain.com/oss/javascript/langgraph/graph-api) planner on the Brain. One node selects a chat or research plan. The Brain pins all cloud generation to DeepSeek V4.1 Flash via OpenRouter, including verification and stored tasks. A second node looks up relevant notes in parallel. The final node combines that decision with allowed context and prepares the prompt. The existing run engine streams the result, supports stop and reconnect, and enforces tool approvals.
 
 The existing Durable Object SQLite database remains the source of truth. There is no second copy of chat history in an external checkpoint store. A migration adds a nullable project ID to saved memories. Existing notes stay in the personal scope. An owner's manual edits, automatic learning, semantic retrieval, exact duplicate checks, near-duplicate checks, the forget tool and keyword fallback respect that boundary. Personal curation skips project memories. Moving a conversation changes where **future** notes are learned. Its old notes keep their original scope.
 
 - Personal chats can use the owner's profile, style and personal memories.
 - Project chats use the project's instructions and only its own memories. The owner can still inspect every scope in memory management.
-- Incognito prevents memory recall, memory learning, personalized style, profile injection, feedback learning, chat search and planner traces. The transcript remains in chat history until deleted. The model still receives the current chat. Explicit use of web search or other tools can send information to those providers.
+- Incognito prevents memory recall, memory learning, personalized style, profile injection, feedback learning, chat search and planner traces. The transcript remains in chat history until deleted. The model still receives the current chat. Automatic Exa search is skipped. Direct source searches and other tools can send information to their providers.
 - Assistants with memory disabled skip personalization and memory operations. The assistant's tool list applies to delegated agents, too.
 - About-me interviews have a dedicated prompt and bypass graph tracing.
 

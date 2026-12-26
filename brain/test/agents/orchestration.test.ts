@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/core/api', async () => (await import('./helpers/core')).fakeCore)
 
+import { BrainError } from '../../src/contracts'
 import type { ModelRequest, Tool, TurnInput, TurnPlan } from '../../src/contracts'
 import { GENERATION_MODEL } from '../../src/core/generation'
 import { agents } from '../../src/agents'
@@ -175,7 +176,7 @@ describe('deep research orchestration', () => {
   it('plans → researches in parallel → writes (streamed) → checks', async () => {
     const models = researchModels()
     const ctx = fakeRun({ models, tools: [searchTool()] })
-    const out = await runResearch(ctx, { question: 'Best 5G phone under ₹25,000?', depth: 'quick', stream: true })
+    const out = await runResearch(ctx, { question: 'Best 5G phone under ₹25,000?', depth: 'deep', stream: true })
     expect(out.questions).toHaveLength(3)
     const researcherCalls = models.calls.filter((c) => c.feature === 'agent:researcher')
     expect(researcherCalls).toHaveLength(3) // Exa evidence arrives before the first generation.
@@ -198,9 +199,38 @@ describe('deep research orchestration', () => {
     expect([...ctx.steps.values()].filter((s) => s.name === 'researcher')).toHaveLength(3)
   })
 
+  it.each([['quick', 1], ['standard', 2], ['deep', 3]] as const)('bounds %s research without model-driven tool loops', async (depth, count) => {
+    const models = researchModels()
+    const tool = searchTool()
+    const search = vi.spyOn(tool, 'run')
+    const ctx = fakeRun({ models, tools: [tool, webFetch] })
+    const out = await runResearch(ctx, { question: 'Compare device warranties', depth, stream: true })
+    const agents = models.calls.filter(c => c.feature === 'agent:researcher')
+    expect(agents).toHaveLength(count)
+    expect(agents.every(c => !c.tools?.length && c.model === GENERATION_MODEL)).toBe(true)
+    expect(search).toHaveBeenCalledTimes(count)
+    expect(out.citations.length).toBeGreaterThan(0)
+  })
+
+  it('retains the Exa citations and marks an incomplete report if the writer is unavailable', async () => {
+    const models = new FakeModels((r) => {
+      if (r.responseSchema?.name === 'research_plan') return { json: { questions: [{ question: 'Prices' }] } }
+      if (r.feature === 'research') throw new BrainError('provider_error', 'offline')
+      return result('working notes', { model: r.model })
+    })
+    const ctx = fakeRun({ models, tools: [searchTool()] })
+    const out = await runResearch(ctx, { question: 'Price comparison', stream: true })
+    expect(out.text).toContain('Report incomplete')
+    expect(out.text).not.toContain('working notes')
+    expect(out.citations).toHaveLength(1)
+    expect(ctx.events.some(e => e.type === 'replace' && e.text === out.text)).toBe(true)
+    expect(ctx.events.some(e => e.type === 'citations')).toBe(true)
+    expect(models.calls.some(r => r.feature === 'critic')).toBe(false)
+  })
+
   it('critic rewrites the answer with a replace event when it finds material issues', async () => {
     const ctx = fakeRun({ models: researchModels({ revise: true }), tools: [searchTool()] })
-    const out = await runResearch(ctx, { question: 'q', depth: 'quick', stream: true })
+    const out = await runResearch(ctx, { question: 'q', depth: 'deep', stream: true })
     expect(out.text).toMatch(/^REVISED ANSWER/)
     expect(out.issues).toEqual(['[2] does not support the warranty claim'])
     expect(ctx.events.some((e) => e.type === 'replace')).toBe(true)
@@ -257,7 +287,7 @@ describe('deep research orchestration', () => {
     expect(writer.messages[0]).toEqual({ role: 'system', content: 'PROFILE: lives in Hyderabad' })
     // the evidence travels in the transcript as tool messages, so the harness verifier can check claims against it
     const tools = r.transcript.filter((m) => m.role === 'tool')
-    expect(tools).toHaveLength(4) // 3 researchers (the fake planner returns 3) + the numbered source list
+    expect(tools).toHaveLength(3) // Two balanced angles plus the numbered source list
     expect(tools.at(-1)?.content).toMatch(/^\[1\] /)
   })
 })

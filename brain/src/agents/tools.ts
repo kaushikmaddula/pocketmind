@@ -77,7 +77,7 @@ export function agentTools(): Tool[] {
         required: ['question'],
         properties: {
           question: { type: 'string', description: 'the full research question with all constraints' },
-          depth: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'quick ≈ 3 sources, standard ≈ 8, deep ≈ 20+' },
+          depth: { type: 'string', enum: ['quick', 'standard', 'deep'], description: 'Up to 1 Exa query for quick, 2 for standard, 3 for deep. Source counts vary.' },
         },
       },
       risk: 'read',

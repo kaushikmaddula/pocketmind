@@ -394,7 +394,8 @@ export function mapRoute(input: Pick<TurnInput, 'options' | 'attachments' | 'use
     tools,
     ...(reasoning ? { reasoning } : {}),
     maxTokens: MAX_TOKENS[effort],
-    verify: options.verify || autoVerify,
+    // Research already checks its final answer against the numbered evidence.
+    verify: !shouldResearch && (options.verify || autoVerify),
     ...(delegate ? { delegate } : {}),
     reason: humanReason(c, effort, delegate),
     freshFacts: research || c.freshFacts,

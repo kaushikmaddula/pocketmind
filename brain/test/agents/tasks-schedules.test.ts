@@ -49,7 +49,7 @@ describe('tasks', () => {
     expect(t?.citations?.[0]?.url).toBe('https://src.example/1')
     expect(t?.costUsd).toBeGreaterThan(0)
     expect(t?.steps.some((s) => s.kind === 'plan' && s.status === 'done')).toBe(true)
-    expect(t?.steps.filter((s) => s.name === 'researcher')).toHaveLength(3)
+    expect(t?.steps.filter((s) => s.name === 'researcher')).toHaveLength(1) // Quick research uses one public query
     // result appended to the conversation
     const posted = memMessages.find((m) => m.conversationId === 'conv-9')
     expect(posted?.text).toMatch(/^\*\*Research report:\*\* Best broadband/)
