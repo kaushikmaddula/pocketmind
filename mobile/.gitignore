@@ -46,3 +46,4 @@ example
 credentials.json
 credentials/
 .env*
+*.ipa

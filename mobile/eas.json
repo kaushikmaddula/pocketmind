@@ -1,5 +1,5 @@
 {
-  "cli": {"version": ">= 24.0.0", "appVersionSource": "remote"},
+  "cli": {"version": ">= 28.5.0", "appVersionSource": "remote"},
   "build": {
     "testflight": {
       "distribution": "store",
@@ -8,5 +8,5 @@
     },
     "simulator": {"distribution": "internal", "ios": {"simulator": true}}
   },
-  "submit": { "testflight": { "ios": {"appleTeamId": "873AX79CMH"} } }
+  "submit": { "testflight": { "ios": {"appleTeamId": "873AX79CMH", "ascAppId": "6852449710"} } }
 }

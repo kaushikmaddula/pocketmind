@@ -5,9 +5,9 @@ Original v1 specs: `docs/spec.md`, `docs/v2-plan.md`.
 
 ## iPhone beta · 2026-12-26
 
-Integration branch `codex/pocketmind-ios` combines the iPhone app, native extensions and Brain modules. See [the beta guide](../docs/IPHONE-BETA.md) for feature comparisons and the device checklist. The live Brain now uses LangGraph with durable project notes and Exa Search and Contents. LangSmith is off. A direct Exa query and isolated memory save, edit and deletion were verified against the deployed Worker.
+Apple processed **PocketMind - Personal AI 2.0.0 (5)** for internal testing. The private PocketMind Internal group has one approved tester. The build comes from `d85c1e2` on `codex/pocketmind-ios`. Physical iPhone installation and the [device checklist](../docs/IPHONE-BETA.md) still need hands-on verification. The production web branch is unchanged.
 
-The Apple bundle IDs for the app, widgets and share extension are registered. First-time signing and app record creation still require Apple sign-in. Validate the owner's OpenRouter secret before testing chat. The web production branch is unchanged.
+The deployed Brain uses OpenRouter by default, LangGraph with durable project notes, and Exa Search and Contents. Live checks passed for ordinary chat, two-model Council, Research with three Apple citations, direct search, saving and reading a page, project recall across chats and Memory off. LangSmith tracing remains off.
 
 ## Earlier status
 - Live web app: v1.3.0 at https://pocketmind-omega.vercel.app (Vercel project `pocketmind`; `main` = production).
