@@ -138,3 +138,13 @@ describe('demo Brain', () => {
     expect((await b.connectors()).connectors.find((c) => c.id === 'vercel')?.status).toBe('not_connected')
   })
 })
+
+it('opens a whole saved note instead of its preview and clears it on deletion', async () => {
+  const b = api(true)
+  const text = 'Note details '.repeat(45) + '\n\nLast paragraph.'
+  const saved = await b.addLibraryItem({ kind: 'note', title: 'Reading', text })
+  expect(saved.summary?.length).toBeLessThan(text.length)
+  expect((await b.libraryItem(saved.id)).text).toEqual(text)
+  await b.deleteLibraryItem(saved.id)
+  await expect(b.libraryItem(saved.id)).rejects.toMatchObject({ code: 'not_found' })
+})

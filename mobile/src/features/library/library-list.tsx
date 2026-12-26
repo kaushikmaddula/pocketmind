@@ -1,5 +1,6 @@
 import type { LibraryItem } from '@shared/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { router } from 'expo-router'
 import { useState } from 'react'
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { errorCopy } from '@/api/errors'
@@ -12,7 +13,6 @@ import { AppText } from '@/components/text'
 import { TextField } from '@/components/text-field'
 import { toast } from '@/components/toast'
 import { formatBytes, pickFiles } from '@/features/chat/attachments'
-import { openLink } from '@/features/markdown/markdown'
 import { getClient } from '@/state/connection'
 import { isYouTube } from './links'
 import { radius, useTheme } from '@/theme'
@@ -122,10 +122,10 @@ export function LibraryList({ projectId, header }: { projectId?: string; header?
               key={item.id}
               accessibilityRole="button"
               accessibilityLabel={`${item.title}, ${item.kind}, ${item.status === 'processing' ? 'still reading' : item.status === 'error' ? `failed: ${item.error ?? ''}` : 'ready'}`}
-              accessibilityHint={item.source ? 'Opens the source. Long-press to remove.' : 'Long-press to remove.'}
+              accessibilityHint="Opens the saved item. Long-press to remove."
               accessibilityActions={[{ name: 'delete', label: 'Remove' }]}
               onAccessibilityAction={() => remove(item)}
-              onPress={() => (item.source ? openLink(item.source) : undefined)}
+              onPress={() => router.push({ pathname: '/reader/[id]', params: { id: item.id } })}
               onLongPress={() => remove(item)}
               style={({ pressed }) => ({ flexDirection: 'row', gap: 12, padding: 14, borderRadius: radius.lg, borderCurve: 'continuous', backgroundColor: pressed ? c.surface2 : c.surface })}
             >
@@ -143,7 +143,7 @@ export function LibraryList({ projectId, header }: { projectId?: string; header?
                   {item.status === 'processing' ? 'Reading…' : item.status === 'error' ? (item.error ?? 'Failed') : [item.size ? formatBytes(item.size) : '', item.chunkCount ? `${item.chunkCount} parts` : ''].filter(Boolean).join(' · ') || 'Ready'}
                 </AppText>
               </View>
-              {item.status === 'processing' ? <ActivityIndicator size="small" color={c.muted} /> : null}
+              {item.status === 'processing' ? <ActivityIndicator size="small" color={c.muted} /> : <Icon name="chevron.right" size={14} color={c.muted} />}
             </Pressable>
           ))}
         </>

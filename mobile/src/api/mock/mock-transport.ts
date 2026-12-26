@@ -63,6 +63,7 @@ export class MockTransport implements Transport {
   assistants: Assistant[] = []
   projects: Project[] = []
   library: LibraryItem[] = []
+  private readonly noteText = new Map<string, string>()
   tasks: Task[] = []
   taskRuns = new Map<string, RunLog>()
   approvals: Approval[] = []
@@ -539,6 +540,10 @@ export class MockTransport implements Transport {
       const projectId = o.query?.projectId as string | undefined
       return { items: this.library.filter((i) => !projectId || i.projectId === projectId) }
     })
+    this.on('GET', '/library/:id', ({ id }) => {
+      const item = find(this.library, id!, 'Library item')
+      return { item, text: this.noteText.get(item.id) }
+    })
     this.on('POST', '/library', (_p, o) => {
       const b = body<LibraryCreate>(o)
       const id = this.id('lib-')
@@ -552,6 +557,7 @@ export class MockTransport implements Transport {
         item = { ...base, kind: att?.kind === 'pdf' ? 'pdf' : att?.kind === 'image' ? 'image' : 'file', title: att?.name ?? 'File', size: att?.size ?? 0 }
       } else {
         const note = b as Extract<LibraryCreate, { kind: 'note' | 'text' }>
+        this.noteText.set(id, note.text)
         item = { ...base, kind: note.kind, title: note.title || 'Note', status: 'ready', chunkCount: 1, size: note.text.length, summary: note.text.slice(0, 120) }
       }
       this.library.unshift(item)
@@ -559,6 +565,7 @@ export class MockTransport implements Transport {
       return item
     })
     this.on('DELETE', '/library/:id', ({ id }) => {
+      this.noteText.delete(id!)
       this.library = this.library.filter((i) => i.id !== id)
       return { ok: true }
     })

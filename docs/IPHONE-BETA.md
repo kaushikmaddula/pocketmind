@@ -16,7 +16,9 @@ Product documentation reviewed through Exa on December 26, 2026. The references 
 
 ## Search without a model
 
-Choose **Find sources** in a new chat or **Search with Exa** in the drawer. Only your query and optional domain, date and regional filters are used. The Brain checks your budget and asks Exa for up to seven sources, with excerpts and publication dates when available. This works independently of the OpenRouter key. Tap a result to read the original page, share its link or add it to the Library. Saving a page starts a separate background import that may use OpenRouter for a summary.
+Choose **Find sources** in a new chat or **Search with Exa** in the drawer. The search uses your query, any site and date filters, and the configured region. The Brain checks your budget and asks Exa for up to seven sources, with excerpts and publication dates when available. This works independently of the OpenRouter key. Tap a result to read the original page, share its link or add it to the Library. Saving a page starts a separate background import that may use OpenRouter for a summary.
+
+In **Library**, tap a note, link or document to open the saved copy. Search its paragraphs or select text to copy. Search within the saved copy runs on the iPhone. Opening the copy needs a Brain connection. **Open original** visits the website separately. Extracted text remains available when an AI summary could not be generated.
 
 Under Settings → Brain connection, **Check connection** verifies OpenRouter separately from the server. A reachable Brain can have a rejected model key.
 

@@ -196,6 +196,9 @@ export class BrainClient {
   async library(projectId?: Id): Promise<{ items: LibraryItem[] }> {
     return { items: unwrap<LibraryItem>(await this.transport.request('GET', '/library', { query: { projectId } }), 'items') }
   }
+  libraryItem(id: Id, signal?: AbortSignal): Promise<{ item: LibraryItem; text?: string }> {
+    return this.transport.request('GET', '/library/' + encodeURIComponent(id), { query: { text: 1 }, signal })
+  }
   addLibraryItem(body: LibraryCreate): Promise<LibraryItem> {
     return this.transport.request('POST', '/library', { body })
   }

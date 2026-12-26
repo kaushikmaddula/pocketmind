@@ -72,6 +72,7 @@ export default function RootLayout() {
                 <Stack.Screen name="assistants/index" />
                 <Stack.Screen name="briefing" />
                 <Stack.Screen name="library" />
+                <Stack.Screen name="reader/[id]" />
                 <Stack.Screen name="memory/index" />
                 <Stack.Screen name="profile/index" />
                 <Stack.Screen name="profile/interview" />
