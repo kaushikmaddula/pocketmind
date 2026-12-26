@@ -1,24 +1,17 @@
-/**
- * v1 composer: rounded box with the message field, an attachment tray, and a toolbar (attach, web
- * search, effort, council) with the high-contrast round send/stop button.
- */
-import type { Effort } from '@shared/protocol'
-import * as Haptics from 'expo-haptics'
+import type { ChatOptions, Effort } from '@shared/protocol'
 import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from 'react'
-import { ActivityIndicator, Alert, Pressable, ScrollView, TextInput, View } from 'react-native'
-import { useBrainSettings } from '@/api/queries'
+import { ActivityIndicator, Alert, Keyboard, Pressable, ScrollView, TextInput, useWindowDimensions, View } from 'react-native'
 import { useConnection } from '@/state/connection'
 import type { UploadFile } from '@/api/transport'
 import { BrainImage } from '@/components/brain-image'
-import { Chip, IconButton } from '@/components/button'
+import { IconButton } from '@/components/button'
 import { Icon } from '@/components/icon'
 import { showMenu } from '@/components/menu'
 import { AppText } from '@/components/text'
 import { toast } from '@/components/toast'
-import { openModelPicker, shortModelName } from '@/features/models/picker-bridge'
 import { alpha, radius, useTheme } from '@/theme'
 import { formatBytes, pickFiles, pickPhotos, takePhoto } from '../attachments'
-import { EFFORT_HINTS, EFFORT_LABELS, chatCapabilities, getDraft, setDraft, useComposer, useComposerOptions } from '../composer-store'
+import { EFFORT_LABELS, chatCapabilities, getDraft, searchForChat, setDraft, useComposer, useComposerOptions } from '../composer-store'
 
 export interface NativeDraft {
   text: string
@@ -36,7 +29,6 @@ export interface ComposerHandle {
   append(text: string): void
   attach(): void
   research(): void
-  council(): void
   focus(): void
 }
 
@@ -48,12 +40,15 @@ export interface ComposerProps {
   online: boolean
   onSend(text: string, files: UploadFile[]): void
   onStop(): void
-  modelNames: Map<string, string>
+  searchDefault?: ChatOptions['webSearch']
+  keyboardVisible?: boolean
   /** called with a handle so the screen can fill the field (suggestions) */
   onReady?(handle: ComposerHandle): void
 }
 
-const MAX_INPUT = 8 * 24 + 16
+function isAudioFile(file: UploadFile) {
+  return /^audio\//i.test(file.mime) || /\.(aac|aiff?|amr|caf|flac|m4a|mp3|oga|ogg|opus|wav|wma)$/i.test(file.name)
+}
 
 function RoundButton({ label, icon, disabled, onPress }: { label: string; icon: 'arrow.up' | 'stop.fill'; disabled?: boolean; onPress(): void }) {
   const { c } = useTheme()
@@ -73,12 +68,12 @@ function RoundButton({ label, icon, disabled, onPress }: { label: string; icon: 
   )
 }
 
-export function Composer({ convKey, initialDraft, blocked, busy, online, onSend, onStop, modelNames, onReady }: ComposerProps) {
+export function Composer({ convKey, initialDraft, blocked, busy, online, onSend, onStop, searchDefault, keyboardVisible, onReady }: ComposerProps) {
   const { c, dark } = useTheme()
   const options = useComposerOptions(convKey)
   const capabilities = chatCapabilities(useConnection((s) => s.me))
-  const { data: settings } = useBrainSettings()
-  const search = options.webSearch ?? (options.incognito ? 'off' : settings?.webSearchDefault)
+  const { height } = useWindowDimensions()
+  const searchOn = capabilities.search && searchForChat(options, searchDefault) === 'on'
   const [acceptedDraft, setAcceptedDraft] = useState<NativeDraft>()
   const setOptions = useComposer((s) => s.set)
   const [text, setText] = useState(() => getDraft(convKey))
@@ -91,7 +86,7 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
     setDraft(convKey, t)
   }
 
-  const canSend = (!!text.trim() || (files.length > 0 && !options.research)) && !busy && !blocked && preparing === 0 && (!options.research || capabilities.research) && (!options.council.length || capabilities.council)
+  const canSend = (!!text.trim() || (files.length > 0 && !options.research)) && !busy && !blocked && preparing === 0 && (!options.research || capabilities.research)
 
   const send = () => {
     if (!canSend) return
@@ -103,7 +98,9 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
   const add = async (pick: () => Promise<UploadFile[]>) => {
     setPreparing((n) => n + 1)
     try {
-      const picked = await pick()
+      const selection = await pick()
+      const picked = selection.filter((file) => !isAudioFile(file))
+      if (picked.length !== selection.length) toast('Audio files are not supported. Attach a transcript instead.', 'error')
       if (files.length + picked.length > 8) toast('Only the first 8 attachments were added', 'error')
       setFiles((list) => [...list, ...picked].slice(0, 8))
     } catch {
@@ -128,52 +125,31 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
       },
     ])
 
-  const pickEffort = () =>
-    showMenu(
-      (['auto', 'quick', 'balanced', 'deep'] as Effort[]).map((e) => ({
-        label: `${EFFORT_LABELS[e]}${options.effort === e ? '  ✓' : ''} — ${EFFORT_HINTS[e]}`,
-        onPress: () => setOptions(convKey, { effort: e }),
-      })),
-      { title: 'How hard should it think?' },
-    )
-
-  const pickSearch = () =>
-    showMenu(
-      [
-        { label: `Auto${search === 'auto' ? '  ✓' : ''} — search when it helps`, onPress: () => setOptions(convKey, { webSearch: 'auto' }) },
-        { label: `Search with Exa${search === 'on' ? '  ✓' : ''}`, onPress: () => setOptions(convKey, { webSearch: 'on' }) },
-        { label: `Never search${search === 'off' ? '  ✓' : ''}`, onPress: () => setOptions(convKey, { webSearch: 'off' }) },
-      ],
-      { title: 'Web search', message: 'Search queries and page URLs go to Exa.' },
-    )
-
-  const editCouncil = () =>
-    openModelPicker({
-      title: 'Council (2–4 models)',
-      selected: options.council,
-      multi: { min: 2, max: 4 },
-      onPick: (ids) => setOptions(convKey, { council: ids, research: false }),
-    })
+  const toggleSearch = () => setOptions(convKey, { webSearch: searchOn ? 'off' : 'on', research: false })
 
   const startResearch = () => {
     if (!capabilities.research) {
       toast('Connect a Brain with research enabled first', 'error')
       return
     }
-    setOptions(convKey, { research: true, council: [] })
+    setOptions(convKey, { research: true })
     input.current?.focus()
   }
 
-  const normalChat = () => setOptions(convKey, { council: [], research: false })
+  const normalChat = () => setOptions(convKey, { research: false })
   const pickMode = () =>
     showMenu(
       [
-        { label: 'Chat', onPress: normalChat },
-        ...(capabilities.research ? [{ label: 'Deep research with Exa', onPress: startResearch }] : []),
-        ...(capabilities.council ? [{ label: 'Council of models…', onPress: editCouncil }] : []),
+        ...(options.research
+          ? [{ label: 'Return to chat', onPress: normalChat }]
+          : capabilities.research ? [{ label: 'Deep research with Exa', onPress: startResearch }] : []),
+        ...(!options.research ? (['auto', 'quick', 'balanced', 'deep'] as Effort[]).map((effort) => ({
+          label: `${EFFORT_LABELS[effort]} effort${options.effort === effort ? '  ✓' : ''}`,
+          onPress: () => setOptions(convKey, { effort }),
+        })) : []),
         { label: options.verify ? 'Use automatic checking' : 'Always double-check answers', onPress: () => setOptions(convKey, { verify: !options.verify }) },
       ],
-      { title: 'Answer mode', message: 'Research, multiple models and extra checks can increase cost.' },
+      { title: 'Reply options', message: 'Deep research and extra checks can increase cost.' },
     )
 
   useEffect(() => {
@@ -182,7 +158,7 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
         update([text.trimEnd(), t].filter(Boolean).join('\n\n'))
         input.current?.focus()
       },
-      attach, research: startResearch, council: editCouncil, focus: () => input.current?.focus(),
+      attach, research: startResearch, focus: () => input.current?.focus(),
     })
   })
 
@@ -191,11 +167,12 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
   if (convKey === 'new' && initialDraft && !isSameDraft(acceptedDraft, initialDraft)) {
     setAcceptedDraft(initialDraft)
     if (initialDraft.text) setText([text.trimEnd(), initialDraft.text].filter(Boolean).join('\n\n'))
-    if (initialDraft.files.length) setFiles([...files, ...initialDraft.files].slice(0, 8))
+    if (initialDraft.files.length) setFiles([...files, ...initialDraft.files.filter((f) => !isAudioFile(f))].slice(0, 8))
   }
 
   const onLaunch = useEffectEvent((draft: NativeDraft) => {
-    if (draft.files.length && !draft.files.every((f) => files.includes(f))) toast('Only the first 8 attachments were added', 'error')
+    if (draft.files.some(isAudioFile)) toast('Audio files are not supported. Attach a transcript instead.', 'error')
+    else if (!draft.files.every((f) => files.includes(f))) toast('Only the first 8 attachments were added', 'error')
     if (draft.research) startResearch()
     if (draft.camera) {
       Alert.alert('Take a photo?', 'You can review it before sending.', [
@@ -212,40 +189,38 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
     onLaunch(acceptedDraft)
   }, [acceptedDraft, convKey])
 
-  const council = options.council.length > 0
-  const mode = options.research ? 'Research' : council ? `Council · ${options.council.length}` : 'Chat'
-  const modeHint = options.research
-    ? 'Research sends queries to Exa and may cost more.'
-    : council
-      ? options.council.map((m) => shortModelName(m, modelNames)).join(' · ')
-      : null
+  const hint = [
+    options.research ? 'Deep research' : options.effort !== 'auto' ? `${EFFORT_LABELS[options.effort]} effort` : '',
+    options.verify ? 'Extra checking' : '',
+    searchOn ? 'Search terms go to Exa' : '',
+  ].filter(Boolean).join(' · ')
 
   return (
-    <View style={{ paddingHorizontal: 10, paddingTop: 4 }}>
-      {blocked ? (
-        <AppText variant="caption" color="muted" center style={{ paddingVertical: 6 }}>{blocked}</AppText>
-      ) : modeHint ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingLeft: 10 }}>
-          <AppText variant="caption" color="muted" style={{ flex: 1 }} numberOfLines={2}>{modeHint}</AppText>
-          <IconButton label="Return to chat" icon="xmark.circle.fill" color={c.muted} size="sm" onPress={normalChat} />
+    <View style={{ width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 4, paddingBottom: 6 }}>
+      {blocked || hint ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, minHeight: 26 }}>
+          <AppText variant="small" color="muted" center style={{ flex: 1, paddingBottom: 5 }} maxFontSizeMultiplier={1.6}>
+            {blocked || hint}
+          </AppText>
+          {!blocked && options.research ? (
+            <IconButton label="Return to chat" icon="xmark.circle.fill" color={c.muted} size="sm" onPress={normalChat} />
+          ) : null}
         </View>
       ) : null}
       {!online && !blocked ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingBottom: 6 }} accessibilityRole="alert">
           <Icon name="wifi.slash" size={13} color={c.muted} />
-          <AppText variant="caption" color="muted">
-            You’re offline — messages send when you’re back.
+          <AppText variant="caption" color="muted" style={{ flex: 1 }}>
+            Offline. Messages will send when you reconnect.
           </AppText>
         </View>
       ) : null}
-      <Pressable
-        onPress={() => input.current?.focus()}
-        accessible={false}
+      <View
         style={{
           borderRadius: radius.composer,
           borderCurve: 'continuous',
           backgroundColor: dark ? c.surface : c.bg,
-          borderWidth: dark ? 0 : 1,
+          borderWidth: 1,
           borderColor: c.border,
           boxShadow: dark ? undefined : '0 6px 20px rgba(0,0,0,0.08)',
         }}
@@ -289,52 +264,50 @@ export function Composer({ convKey, initialDraft, blocked, busy, online, onSend,
           value={text}
           onChangeText={update}
           multiline
-          placeholder={options.research ? 'What should I research?' : council ? 'Ask the council' : 'Ask anything'}
+          placeholder={options.research ? 'What should I research?' : 'Ask anything'}
           placeholderTextColor={c.muted}
           selectionColor={c.accent}
           accessibilityLabel="Message"
           accessibilityHint={busy ? 'A reply is being written' : undefined}
           maxFontSizeMultiplier={2}
-          style={{ color: c.text, fontSize: 16, lineHeight: 24, maxHeight: MAX_INPUT, minHeight: 44, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 }}
+          style={{ color: c.text, fontSize: 17, lineHeight: 23, maxHeight: Math.min(166, Math.max(65, height * 0.18)), minHeight: 48, paddingHorizontal: 17, paddingTop: 13, paddingBottom: 6 }}
         />
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 6, paddingBottom: 6 }}>
-          <IconButton label="Add attachment" icon="plus" iconSize={22} onPress={attach} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }} style={{ flex: 1 }} keyboardShouldPersistTaps="handled">
-            <Chip label={mode} icon={options.research ? 'globe' : council ? 'person.3' : 'chevron.down'}
-              selected={options.research || council} onPress={pickMode}
-              accessibilityLabel={`Answer mode, ${mode}`} accessibilityHint="Choose how to answer" />
-            {options.verify ? <Chip label="Check" icon="checkmark.seal" selected onPress={() => setOptions(convKey, { verify: false })} accessibilityLabel="Extra checking on. Return to automatic checking" /> : null}
-            {council ? <Chip label="Edit models" icon="slider.horizontal.3" onPress={editCouncil} /> : null}
-            {!options.research && !council ? (
-              <>
-                {capabilities.search ? <Chip
-                  label={search === 'off' ? 'No web' : search === 'on' ? 'Exa' : 'Web'}
-                  icon="globe" selected={search === 'on'} onPress={pickSearch}
-                  accessibilityLabel={`Web search, ${search ?? 'default'}`}
-                  accessibilityHint="Choose when to search the web"
-                /> : null}
-                <Chip label={EFFORT_LABELS[options.effort]} icon="brain" selected={options.effort !== 'auto'}
-                  onPress={pickEffort} accessibilityLabel={`Effort, ${EFFORT_LABELS[options.effort]}`}
-                  accessibilityHint="Choose how hard it thinks" />
-              </>
-            ) : null}
-          </ScrollView>
-          {busy ? (
-            <RoundButton
-              label="Stop"
-              icon="stop.fill"
-              onPress={() => {
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-                onStop()
-              }}
-            />
-          ) : (
-            <RoundButton label={online ? 'Send' : 'Queue message'} icon="arrow.up" disabled={!canSend} onPress={send} />
-          )}
+        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6, paddingBottom: 5 }}>
+          <IconButton label="Add attachment" icon="plus" iconSize={22} onPress={attach} disabled={preparing > 0} />
+          {capabilities.search ? (
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel="Exa web search"
+              accessibilityState={{ checked: searchOn }}
+              accessibilityHint={searchOn ? 'Turn off search for this chat' : 'Send search terms to Exa for this chat'}
+              onPress={toggleSearch}
+              style={({ pressed }) => ({ minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.65 : 1, flexShrink: 1 })}
+            >
+              <View style={{
+                minHeight: 34, paddingHorizontal: 11, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 17,
+                backgroundColor: searchOn ? alpha(c.accent, 0.14) : c.surface2,
+              }}>
+                <Icon name="globe" size={16} color={searchOn ? c.accent : c.muted} weight="medium" />
+                <AppText variant="label" numberOfLines={1} weight="600" color={searchOn ? 'accent' : 'text'} style={{ flexShrink: 1 }} maxFontSizeMultiplier={1.4}>
+                  {searchOn ? 'Exa on' : 'Exa off'}
+                </AppText>
+              </View>
+            </Pressable>
+          ) : null}
+          <View style={{ flex: 1 }} />
+          <IconButton
+            label="Reply options"
+            icon="slider.horizontal.3"
+            iconSize={19}
+            color={options.research || options.verify || options.effort !== 'auto' ? c.accent : c.muted}
+            onPress={pickMode}
+          />
+          {keyboardVisible ? <IconButton label="Dismiss keyboard" icon="keyboard.chevron.compact.down" iconSize={20} color={c.muted} onPress={Keyboard.dismiss} /> : null}
+          {busy
+            ? <RoundButton label="Stop" icon="stop.fill" onPress={onStop} />
+            : <RoundButton label={online ? 'Send' : 'Queue message'} icon="arrow.up" disabled={!canSend} onPress={send} />}
         </View>
-      </Pressable>
-      {/* hairline breathing room above the home indicator is added by the screen */}
-      <View style={{ height: 6, backgroundColor: alpha(c.bg, 0) }} />
+      </View>
     </View>
   )
 }

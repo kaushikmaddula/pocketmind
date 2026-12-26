@@ -8,19 +8,18 @@ import { describe, expect, it } from 'vitest'
 import type { Tool } from '../../src/contracts'
 import { runAgentLoop } from '../../src/core/api'
 import type { CoreRunContext } from '../../src/core/core'
+import { GENERATION_MODEL as MODEL } from '../../src/core/generation'
 import { OpenRouterClient } from '../../src/core/models'
 import { chargingClient } from '../../src/core/usage'
 import { withCore } from './helpers'
 
 const key = (env as unknown as { LIVE_OPENROUTER_KEY?: string }).LIVE_OPENROUTER_KEY ?? ''
-const MODEL = 'openai/gpt-6-luna'
 
 describe.skipIf(!key)('live OpenRouter', () => {
   it.each([
     [MODEL, undefined],
     // reasoning models need their reasoning_details passed back on tool rounds
-    ['anthropic/claude-haiku-5.5', { effort: 'low' as const }],
-    ['google/gemini-3.8-flash', { effort: 'low' as const }],
+    [MODEL, { effort: 'low' as const }],
   ])('runs a real tool-calling loop with real cost (%s)', async (model, reasoning) => {
     await withCore(async (core) => {
       const base = core.createRun({}) as CoreRunContext

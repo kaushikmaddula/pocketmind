@@ -2,6 +2,7 @@
  * Conversations + messages. Messages form a tree (parentId); a conversation's `headMessageId` picks the branch shown.
  * Editing a user message adds a sibling (new branch); regenerating adds a sibling assistant message.
  */
+import { GENERATION_MODEL } from './generation'
 import type { Conversation, Effort, Id, Message, Page, SearchHit } from '../../../shared/protocol'
 import type { Db, SqlValue } from '../contracts'
 import { newId } from './ids'
@@ -30,7 +31,7 @@ export function rowToConversation(r: Row, messageCount?: number): Conversation {
   if (r.archived) c.archived = true
   if (r.incognito) c.incognito = true
   const model = s(r.model)
-  if (model) c.model = model
+  if (model) c.model = GENERATION_MODEL
   const effort = s(r.effort)
   if (effort) c.effort = effort as Effort
   const instructions = s(r.instructions)
@@ -102,7 +103,7 @@ export function createConversation(db: Db, init: Partial<Conversation>): Convers
     init.pinned ? 1 : 0,
     init.archived ? 1 : 0,
     init.incognito ? 1 : 0,
-    init.model ?? null,
+    init.model ? GENERATION_MODEL : null,
     init.effort ?? null,
     init.instructions ?? null,
     init.preview ?? null,
@@ -121,7 +122,7 @@ const PATCHABLE: Record<string, (v: unknown) => SqlValue> = {
   pinned: (v) => (v ? 1 : 0),
   archived: (v) => (v ? 1 : 0),
   incognito: (v) => (v ? 1 : 0),
-  model: (v) => (v == null || v === '' ? null : String(v)),
+  model: (v) => (v == null || v === '' ? null : GENERATION_MODEL),
   effort: (v) => {
     if (v == null || v === '') return null
     if (!['auto', 'quick', 'balanced', 'deep'].includes(String(v))) throw badRequest('effort must be auto, quick, balanced or deep')

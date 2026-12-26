@@ -1,5 +1,5 @@
 /**
- * read_attachment: text out of files attached in this conversation, for models that can't take PDFs/images/audio
+ * read_attachment: text out of files attached in this conversation, for models that can't take PDFs/images
  * natively (or when a file is too big to inline). Extracted text is cached per attachment.
  */
 import type { Attachment } from '../../../shared/protocol'
@@ -91,7 +91,7 @@ export const readAttachment: Tool = {
   description:
     'Read a file the owner attached in this conversation and get its text: PDFs (page by page), Word/PowerPoint/' +
     'Excel, text/code/CSV files, images (described, with all visible text transcribed — receipts, screenshots, ' +
-    'documents) and audio (transcribed). Use it when you need a file\'s contents and can\'t see the file directly. ' +
+    'documents). Use it when you need a file\'s contents and can\'t see the file directly. ' +
     'Without `attachmentId` it reads the most recent attachment and lists the others.',
   parameters: {
     type: 'object',

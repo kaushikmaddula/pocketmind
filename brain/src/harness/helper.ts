@@ -1,7 +1,8 @@
 /**
- * Calls to the cheap helper model (router, memory, curator, style, titles, compaction) and the critic.
+ * Calls for helper tasks (router, memory, curator, style, titles, compaction) and the critic.
  * Usage is attributed through `feature`; the core ModelClient records it against the budget.
  */
+import { GENERATION_MODEL } from '../core/generation'
 import { BrainError, type ChatMessage, type Db, type JsonSchema, type Kv, type ModelClient, type ModelRequest } from '../contracts'
 import type { BrainSettings } from '../../../shared/protocol'
 import { extractJsonObject, stripThinking } from './text'
@@ -20,8 +21,6 @@ export interface HelperCall {
   feature: string
   system: string
   user: string
-  /** defaults to settings.helperModel */
-  model?: string
   maxTokens?: number
   temperature?: number
   /** defaults to minimal thinking; the critic asks for a little more */
@@ -38,7 +37,7 @@ function request(ctx: HarnessCtx, call: HelperCall): ModelRequest {
     { role: 'user', content: call.user },
   ]
   return {
-    model: call.model ?? ctx.settings().helperModel,
+    model: GENERATION_MODEL,
     messages,
     maxTokens: call.maxTokens ?? 600,
     temperature: call.temperature ?? 0,
@@ -117,9 +116,4 @@ export function warn(task: string, err: unknown): void {
   if (err instanceof HelperUnavailable) return // expected when a model id isn't in the catalog; the feature falls back
   const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
   console.warn(`[harness] ${task} failed: ${msg.replace(/\b(?:sk|pk|rk)-[\w-]{6,}/gi, '[redacted]').replace(/Bearer\s+\S+/gi, 'Bearer [redacted]')}`)
-}
-
-/** Model family = the provider prefix of an OpenRouter id ("anthropic/claude-…" → "anthropic"). */
-export function modelFamily(model: string): string {
-  return model.split('/')[0]?.toLowerCase() ?? model
 }

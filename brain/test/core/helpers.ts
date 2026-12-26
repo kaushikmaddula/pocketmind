@@ -1,4 +1,5 @@
 /** Test helpers: authenticated calls into the real Worker + DO, a scripted fake OpenRouter, SSE readers. */
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { env, exports } from 'cloudflare:workers'
 import { runInDurableObject } from 'cloudflare:test'
 import { vi } from 'vitest'
@@ -107,15 +108,15 @@ export interface Scripted {
 export const usageChunk = (cost = 0.001, input = 100, output = 20): Chunk => ({
   choices: [],
   usage: { prompt_tokens: input, completion_tokens: output, cost },
-  model: 'test/model',
+  model: GENERATION_MODEL,
 })
 
 export function textReply(text: string, opts: { cost?: number; pieces?: number } = {}): Chunk[] {
   const pieces = opts.pieces ?? 4
   const size = Math.ceil(text.length / pieces)
   const chunks: Chunk[] = []
-  for (let i = 0; i < text.length; i += size) chunks.push({ choices: [{ delta: { content: text.slice(i, i + size) } }], model: 'test/model' })
-  chunks.push({ choices: [{ delta: {}, finish_reason: 'stop' }], model: 'test/model' })
+  for (let i = 0; i < text.length; i += size) chunks.push({ choices: [{ delta: { content: text.slice(i, i + size) } }], model: GENERATION_MODEL })
+  chunks.push({ choices: [{ delta: {}, finish_reason: 'stop' }], model: GENERATION_MODEL })
   chunks.push(usageChunk(opts.cost))
   return chunks
 }
@@ -136,7 +137,7 @@ export function toolCallReply(calls: { id: string; name: string; args: unknown }
 const CATALOG = {
   data: [
     {
-      id: 'test/model',
+      id: GENERATION_MODEL,
       name: 'Test Model',
       context_length: 128000,
       architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
@@ -147,10 +148,29 @@ const CATALOG = {
 }
 
 export interface FakeOpenRouter {
-  /** request bodies sent to /chat/completions, in order */
+  /** Scripted request bodies, excluding automatic background work. */
   requests: Record<string, any>[]
   push(...s: Scripted[]): void
   restore(): void
+}
+
+// Chat scripts describe the actual reply. Helpers now share the same model id as chat, so
+// answer their schemas independently to avoid consuming a turn's scripted response.
+function helperReply(body: Record<string, any>): Scripted | undefined {
+  const schema = body.response_format?.json_schema?.name
+  const system = String(body.messages?.[0]?.content ?? '')
+  const replies: Record<string, unknown> = {
+    route: { taskType: 'chat', complexity: 'medium', freshFacts: false, tools: [], accounts: [], highStakes: false, deepResearch: false, reason: 'Conversation' },
+    memory_ops: { add: [], update: [], delete: [] },
+    memory_curation: { merges: [], deletes: [] },
+    style_card: { rules: [], examples: [] },
+    review: { verdict: 'pass', issues: [] },
+  }
+  if (Object.hasOwn(replies, schema)) return { chunks: textReply(JSON.stringify(replies[schema]), { cost: 0 }) }
+  // Preserve the quick title and use local compaction.
+  if (system.startsWith('Write a short, specific title') || system.startsWith('You condense the older part')) {
+    return { chunks: textReply('', { cost: 0 }) }
+  }
 }
 
 /** Replaces global fetch for openrouter.ai (catalog + scripted chat completions); other URLs pass through. */
@@ -163,8 +183,9 @@ export function fakeOpenRouter(...script: Scripted[]): FakeOpenRouter {
     if (url.startsWith('https://openrouter.ai/api/v1/models')) return Response.json(CATALOG)
     if (url.startsWith('https://openrouter.ai/api/v1/chat/completions')) {
       const body = JSON.parse(String(init?.body ?? '{}'))
-      requests.push(body)
-      const next = queue.shift()
+      const helper = helperReply(body)
+      if (!helper) requests.push(body)
+      const next = helper ?? queue.shift()
       if (!next) return Response.json({ error: { message: 'no scripted reply left', code: 500 } }, { status: 500 })
       if (next.status && next.status >= 400) return Response.json(next.errorBody ?? { error: { message: 'scripted failure' } }, { status: next.status })
       const signal = init?.signal

@@ -2,6 +2,7 @@
  * Background ingestion: source → text → chunks → embeddings → summary → ready. Runs from the POST route via
  * waitUntil; a watchdog timer retries once if the Durable Object was evicted mid-way, then marks the item as error.
  */
+import { GENERATION_MODEL } from '../../core/generation'
 import type { LibraryCreate, LibraryItem } from '../../../../shared/protocol'
 import type { RunContext } from '../../contracts'
 import { getAttachment } from '../../core/api'
@@ -11,7 +12,7 @@ import { extractBytes } from '../util/extract'
 import { chunkPages, chunkText, timestamp, type Chunk } from '../util/text'
 import { getItemRow, markError, storeChunks, type NewChunk } from './store'
 
-export type IngestCtx = Pick<RunContext, 'env' | 'db' | 'files' | 'models' | 'settings' | 'signal' | 'now'> & Partial<Pick<RunContext, 'chargeUsage'>>
+export type IngestCtx = Pick<RunContext, 'env' | 'db' | 'files' | 'models' | 'settings' | 'signal' | 'now'> & Partial<Pick<RunContext, 'chargeUsage' | 'reserveCost'>>
 
 /** ~2.4M chars; a 600-page book. Beyond that the rest is dropped with a note in the summary. */
 const MAX_CHUNKS = 2000
@@ -68,16 +69,10 @@ export async function summarize(ctx: IngestCtx, title: string, chunks: Chunk[]):
     .map((i) => chunks[i]?.text ?? '')
     .join('\n\n…\n\n')
     .slice(0, 14_000)
-  let model = 'google/gemini-2.5-flash-lite'
-  try {
-    model = ctx.settings().helperModel || model
-  } catch {
-    // default
-  }
   const wantTitle = needsTitle(title)
   try {
     const res = await ctx.models.complete({
-      model,
+      model: GENERATION_MODEL,
       feature: 'library',
       maxTokens: 400,
       temperature: 0.2,

@@ -1,10 +1,10 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/core/api', async () => (await import('./helpers/core')).fakeCore)
 
 import type { ModelRequest, Tool, TurnInput, TurnPlan } from '../../src/contracts'
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { agents } from '../../src/agents'
-import { judgePrompt, normalizeCouncil, runCouncil } from '../../src/agents/council'
 import { numberSources, runResearch } from '../../src/agents/research'
 import { resolveTools } from '../../src/agents/roles'
 import { webSearch } from '../../src/tools/web-search'
@@ -25,7 +25,7 @@ function searchTool(): Tool {
     parameters: { type: 'object', properties: { q: { type: 'string' } } },
     risk: 'read',
     async run(args) {
-      const q = String(args.q)
+      const q = String(args.query ?? args.q)
       return { content: `results for ${q}`, citations: [{ url: `https://example.com/${encodeURIComponent(q)}`, title: q }] }
     },
   }
@@ -61,14 +61,14 @@ describe('runAgent (subagents)', () => {
       expect(fetchMock.mock.calls.map(([input]) => input)).toEqual(['https://api.exa.ai/search', 'https://api.exa.ai/contents'])
       expect(ctx.charges.map((c) => c.usage.costUsd)).toEqual([0.007, 0.001])
       expect(output.costUsd).toBeGreaterThanOrEqual(0.008)
-      expect(output.citations.map((c) => c.url)).toEqual([url, url])
+      expect(output.citations.map((c) => c.url)).toEqual([url])
       expect(numberSources([output]).sources).toHaveLength(1)
     } finally {
       fetchMock.mockRestore()
     }
   })
 
-  it('uses the role model from settings.routing, a silent loop, and nests under the agent step', async () => {
+  it('uses the fixed generation model, a silent loop, and nests under the agent step', async () => {
     const models = new FakeModels((r) => {
       if (r.tools?.length && !r.messages.some((m) => m.role === 'tool')) {
         return result('', { toolCalls: [{ id: 'c1', type: 'function', function: { name: 'web_search', arguments: '{"q":"redmi note 15 price"}' } }], model: r.model })
@@ -77,7 +77,7 @@ describe('runAgent (subagents)', () => {
     })
     const ctx = fakeRun({ models, tools: [searchTool()] })
     const r = await runAgent({ role: 'researcher', task: 'Price of Redmi Note 15 in India', parentStepId: 'parent' }, ctx)
-    expect(r.model).toBe('test/researcher')
+    expect(r.model).toBe(GENERATION_MODEL)
     expect(r.text).toContain('₹21,999')
     expect(r.citations[0]?.url).toContain('example.com')
     expect(models.calls[0]?.feature).toBe('agent:researcher')
@@ -141,8 +141,8 @@ describe('runAgent (subagents)', () => {
     const models = new FakeModels((r) => result('₹ answer', { model: r.model }))
     const ctx = fakeRun({ models })
     const r = await runAgent({ role: 'custom', task: 'EMI for ₹10L at 9% for 5y', assistantId: 'builtin-money' }, ctx)
-    expect(sys(models.calls[0] as ModelRequest)).toMatch(/personal-finance assistant for someone in India/)
-    expect(r.model).toBe('test/chat')
+    expect(models.calls[0]?.messages.some((m) => /personal-finance assistant for someone in India/.test(String(m.content)))).toBe(true)
+    expect(r.model).toBe(GENERATION_MODEL)
   })
 
   it('agents.hooks.runAgent is wired', async () => {
@@ -178,14 +178,14 @@ describe('deep research orchestration', () => {
     const out = await runResearch(ctx, { question: 'Best 5G phone under ₹25,000?', depth: 'quick', stream: true })
     expect(out.questions).toHaveLength(3)
     const researcherCalls = models.calls.filter((c) => c.feature === 'agent:researcher')
-    expect(researcherCalls.length).toBe(6) // 3 researchers × (tool call + final)
+    expect(researcherCalls).toHaveLength(3) // Exa evidence arrives before the first generation.
     // writer got numbered, deduped sources: only the 3 retrieved URLs
     expect(out.citations.map((c) => c.url)).toHaveLength(3)
     expect(out.citations.map((c) => c.url)).not.toContain('https://shared.example/page')
     const writer = models.calls.find((c) => c.feature === 'research' && !c.responseSchema) as ModelRequest
     expect(userText(writer)).toContain('[1] ')
     expect(userText(writer)).toContain('Best 5G phone under ₹25,000?')
-    expect(writer.model).toBe('test/writer')
+    expect(writer.model).toBe(GENERATION_MODEL)
     // streamed text events, then citations
     const text = ctx.events.filter((e) => e.type === 'text').map((e) => (e.type === 'text' ? e.delta : '')).join('')
     expect(text).toBe('Draft answer citing [1] and [2]. Sources: [1] [2]')
@@ -218,10 +218,10 @@ describe('deep research orchestration', () => {
 
   it('cannot turn model annotations or arbitrary report links into verified Exa findings', async () => {
     const models = new FakeModels((r) => result('see https://model.example/a', { model: r.model, citations: [{ url: 'https://model.example/b' }] }))
-    const out = await runResearch(fakeRun({ models, tools: [searchTool()] }), { question: 'q', stream: true })
+    const out = await runResearch(fakeRun({ models, tools: [{ ...searchTool(), run: async () => ({ content: 'No results' }) }] }), { question: 'q', stream: true })
     expect(out.citations).toEqual([])
     expect(out.text).toContain('without any verified Exa sources')
-    expect(models.calls.some((r) => r.model === 'test/writer')).toBe(false)
+    expect(models.calls.some((r) => r.feature === 'research' && !r.responseSchema)).toBe(false)
   })
 
   it('skips model calls if Exa is unavailable', async () => {
@@ -263,57 +263,8 @@ describe('deep research orchestration', () => {
 })
 
 describe('council', () => {
-  beforeEach(() => vi.restoreAllMocks())
-
-  it('asks every model in parallel (a step each), then a judge merges and lists disagreements', async () => {
-    const models = new FakeModels((r) => {
-      if (r.model === 'm/bad') throw new Error('provider down')
-      if (r.feature === 'council' && userText(r).includes('# Answers from the council')) return result('MERGED\n\n**Where the models disagreed**\n- price', { model: r.model, usage: usage(0.02) })
-      return result(`answer from ${r.model}`, { model: r.model, usage: usage(0.01) })
-    })
-    const ctx = fakeRun({ models })
-    const out = await runCouncil(ctx, { messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'Which laptop?' }], question: 'Which laptop?', models: ['m/a', 'm/b', 'm/bad'], judgeModel: 'm/judge', stream: true })
-    expect(out.answers.filter((a) => !a.error)).toHaveLength(2)
-    expect(out.text).toMatch(/^MERGED/)
-    expect(out.model).toBe('m/judge')
-    expect(out.usage.costUsd).toBeCloseTo(0.04)
-    const steps = [...ctx.steps.values()]
-    expect(steps.filter((s) => s.name === 'council' && s.parentId)).toHaveLength(3)
-    expect(steps.find((s) => s.model === 'm/bad')?.status).toBe('error')
-    expect(steps.find((s) => s.name === 'judge')?.status).toBe('done')
-    const judgeReq = models.calls.find((c) => c.model === 'm/judge') as ModelRequest
-    expect(userText(judgeReq)).toContain('Answer A (a)')
-    expect(userText(judgeReq)).toContain('Answer B (b)')
-    expect(ctx.events.filter((e) => e.type === 'text').length).toBeGreaterThan(0)
-  })
-
-  it('skips the judge when only one model answered', async () => {
-    const models = new FakeModels((r) => {
-      if (r.model !== 'm/a') throw new Error('down')
-      return result('solo', { model: r.model })
-    })
-    const out = await runCouncil(fakeRun({ models }), { messages: [{ role: 'user', content: 'q' }], question: 'q', models: ['m/a', 'm/b'], judgeModel: 'm/j', stream: false })
-    expect(out.text).toMatch(/^solo/)
-    expect(models.calls.some((c) => c.model === 'm/j')).toBe(false)
-  })
-
-  it('normalizeCouncil dedupes, drops auto, fills to two, caps at four', () => {
-    expect(normalizeCouncil(['a/x', 'a/x', 'auto'], ['b/y', 'c/z'])).toEqual(['a/x', 'b/y'])
-    expect(normalizeCouncil(['1/a', '2/b', '3/c', '4/d', '5/e'], [])).toHaveLength(4)
-    expect(normalizeCouncil(undefined, ['b/y', 'c/z', 'd/w'])).toEqual(['b/y', 'c/z'])
-  })
-
-  it('judge prompt excludes failed answers', () => {
-    const p = judgePrompt('q', [
-      { model: 'x/a', text: 'one', costUsd: 0 },
-      { model: 'x/b', text: '', error: 'down', costUsd: 0 },
-    ])
-    expect(p).toContain('Answer A (a)')
-    expect(p).not.toContain('Answer B')
-  })
-
-  it('runDelegated(council) uses plan.council and the plan model as judge', async () => {
-    const models = new FakeModels((r) => result(r.model === 'test/chat' ? 'JUDGED' : `from ${r.model}`, { model: r.model }))
+  it('rejects a legacy council request before any model runs', async () => {
+    const models = new FakeModels(() => result('unexpected call'))
     const ctx = fakeRun({ models })
     const input: TurnInput = {
       conversationId: 'c',
@@ -323,9 +274,7 @@ describe('council', () => {
       options: { model: 'auto', effort: 'balanced', webSearch: 'auto', verify: false, council: ['p/1', 'p/2', 'p/3'] },
     }
     const plan: TurnPlan = { model: 'test/chat', fallbacks: [], effort: 'balanced', system: [], tools: [], verify: false, delegate: 'council', council: ['p/1', 'p/2', 'p/3'], reason: '', taskType: 'chat' }
-    const r = await agents.hooks.runDelegated(input, plan, ctx)
-    expect(r.text).toBe('JUDGED')
-    expect(models.calls.filter((c) => c.model.startsWith('p/'))).toHaveLength(3)
-    expect(r.transcript.filter((m) => m.role === 'tool').map((m) => (m.role === 'tool' ? m.content : ''))).toEqual(['from p/1', 'from p/2', 'from p/3'])
+    await expect(agents.hooks.runDelegated(input, plan, ctx)).rejects.toThrow(/Council needs multiple models/)
+    expect(models.calls).toHaveLength(0)
   })
 })

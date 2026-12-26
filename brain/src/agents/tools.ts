@@ -37,7 +37,6 @@ export function agentTools(): Tool[] {
                 role: { type: 'string', enum: SPAWNABLE },
                 task: { type: 'string', description: 'self-contained task; include every detail the agent needs' },
                 context: { type: 'string', description: 'findings or constraints to pass along' },
-                model: { type: 'string', description: 'optional OpenRouter model id' },
               },
             },
           },
@@ -54,10 +53,10 @@ export function agentTools(): Tool[] {
             role: isRole(a.role) && a.role !== 'writer' ? a.role : ('custom' as AgentRole),
             task: String(a.task),
             context: typeof a.context === 'string' ? a.context : undefined,
-            model: typeof a.model === 'string' && a.model.includes('/') ? a.model : undefined,
           }))
         if (!specs.length) return { content: 'Give at least one agent with a role and a task.', isError: true }
-        const settled = await mapLimit(specs, 5, (spec) => runAgent(spec, ctx))
+        // The model writes these tasks from private context. A child may only reuse a validated parent query.
+        const settled = await mapLimit(specs, 5, (spec) => runAgent(spec, ctx, { publicQuery: ctx.webSession?.query ?? '' }))
         const citations: Citation[] = []
         const parts = settled.map((r, i) => {
           const spec = specs[i]
@@ -84,7 +83,9 @@ export function agentTools(): Tool[] {
       risk: 'read',
       title: () => 'Starting background research',
       async run(args, ctx) {
-        const question = typeof args.question === 'string' ? args.question.trim() : ''
+        // Do not forward a model-generated prompt built from memory or private tools to a public task.
+        if (ctx.incognito || ctx.hasAttachments || ctx.webOff) return { content: 'Exa research is disabled for this request.', isError: true }
+        const question = ctx.webSession?.query ?? (typeof args.question === 'string' ? args.question.trim() : '')
         if (!question) return { content: 'question is required', isError: true }
         const depth = ['quick', 'standard', 'deep'].includes(String(args.depth)) ? String(args.depth) : 'standard'
         const task = await selfJson<{ id: string; title: string }>(ctx.env, '/v1/tasks', {

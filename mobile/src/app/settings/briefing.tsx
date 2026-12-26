@@ -33,7 +33,7 @@ export default function BriefingSettings() {
               <ListGroup footer="It runs on your Brain, so it arrives even when your phone is asleep.">
                 <SwitchRow label="Morning briefing" value={s.briefing.enabled} onValueChange={(enabled) => void patch({ briefing: { ...s.briefing, enabled } })} icon="sun.horizon" />
               </ListGroup>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderRadius: radius.lg, backgroundColor: c.surface, opacity: s.briefing.enabled ? 1 : 0.5 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderRadius: radius.lg, backgroundColor: c.surface, opacity: s.briefing.enabled ? 1 : 0.5 }} pointerEvents={s.briefing.enabled ? 'auto' : 'none'} accessibilityElementsHidden={!s.briefing.enabled}>
                 <AppText>Time</AppText>
                 <TimePicker
                   label="Briefing time"

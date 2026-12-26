@@ -18,7 +18,7 @@ export default function BriefingScreen() {
     <Screen refreshing={briefing.isRefetching} onRefresh={() => void briefing.refetch()}>
       <Stack.Screen options={{ title: 'Briefing', headerRight: () => <IconButton label="Briefing settings" icon="slider.horizontal.3" onPress={() => router.push('/settings/briefing')} /> }} />
       {none ? (
-        <EmptyState icon="sun.horizon" title="No briefing yet" text="Your first one arrives at the time set in Briefing settings." action={<Button label="Briefing settings" variant="secondary" onPress={() => router.push('/settings/briefing')} />} />
+        <EmptyState icon="sun.horizon" title="No briefing yet" text="Enable a morning briefing and choose what you want to see each day." action={<Button label="Briefing settings" variant="secondary" onPress={() => router.push('/settings/briefing')} />} />
       ) : (
         <QueryBoundary query={briefing} loadingLabel="Loading briefing">
           {(b) => (

@@ -22,7 +22,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status })
 const error = (code: string, message: string, status: number) => json({ error: { code, message } }, status)
 
 export function ingestCtxFrom(ctx: RouteContext): IngestCtx {
-  return { env: ctx.env, chargeUsage: ctx.chargeUsage, db: ctx.db, files: ctx.files, models: ctx.models, settings: ctx.settings, now: ctx.now, signal: new AbortController().signal }
+  return { env: ctx.env, reserveCost: ctx.reserveCost, chargeUsage: ctx.chargeUsage, db: ctx.db, files: ctx.files, models: ctx.models, settings: ctx.settings, now: ctx.now, signal: new AbortController().signal }
 }
 
 /** Starts (or restarts) ingestion in the background with a watchdog timer. */

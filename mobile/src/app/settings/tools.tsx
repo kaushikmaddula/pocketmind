@@ -24,12 +24,12 @@ export default function AutoApproveScreen() {
             <>
               <ListGroup title="Phone">
                 {acting.filter((t) => t.group === 'Phone').map((t) => (
-                  <SwitchRow key={t.name} label={t.label} description={t.name} value={s.autoApproveTools.includes(t.name)} onValueChange={(on) => set(t.name, on)} />
+                  <SwitchRow key={t.name} label={t.label} value={s.autoApproveTools.includes(t.name)} onValueChange={(on) => set(t.name, on)} />
                 ))}
               </ListGroup>
               <ListGroup title="Accounts">
                 {[...acting.filter((t) => t.group === 'Accounts'), ...extra.map((name) => ({ name, label: name.replace(/_/g, ' ') }))].map((t) => (
-                  <SwitchRow key={t.name} label={t.label} description={t.name} value={s.autoApproveTools.includes(t.name)} onValueChange={(on) => set(t.name, on)} />
+                  <SwitchRow key={t.name} label={t.label} value={s.autoApproveTools.includes(t.name)} onValueChange={(on) => set(t.name, on)} />
                 ))}
               </ListGroup>
             </>

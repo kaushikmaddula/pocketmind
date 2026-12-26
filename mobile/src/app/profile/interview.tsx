@@ -31,16 +31,18 @@ export default function InterviewScreen() {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
+  const retryAnswer = useRef<string | undefined>(undefined)
   const [error, setError] = useState<string>()
   const list = useRef<FlatList<Line>>(null)
   const abort = useRef<AbortController | null>(null)
 
   const ask = useCallback(
-    async (answer?: string) => {
+    async (answer?: string, retry = false) => {
+      retryAnswer.current = answer
       setBusy(true)
       setError(undefined)
       const id = `a-${Date.now()}`
-      setLines((l) => [...l, ...(answer ? [{ id: `u-${Date.now()}`, role: 'user' as const, text: answer }] : []), { id, role: 'assistant', text: '', streaming: true }])
+      setLines((l) => [...l, ...(answer && !retry ? [{ id: `u-${Date.now()}`, role: 'user' as const, text: answer }] : []), { id, role: 'assistant', text: '', streaming: true }])
       abort.current = new AbortController()
       let turn = newTurn('interview', id)
       try {
@@ -91,7 +93,7 @@ export default function InterviewScreen() {
         contentContainerStyle={{ padding: 16, gap: 18, paddingBottom: 140 }}
         onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
         keyboardDismissMode="interactive"
-        ListFooterComponent={error ? <Banner tone="danger" icon="exclamationmark.triangle" text={error} actionLabel="Retry" onAction={() => void ask()} /> : done ? <Banner tone="accent" icon="checkmark.circle" text="Done — your profile is updated. Review it in Profile." /> : undefined}
+        ListFooterComponent={error ? <Banner tone="danger" icon="exclamationmark.triangle" text={error} actionLabel="Retry" onAction={() => void ask(retryAnswer.current, true)} /> : done ? <Banner tone="accent" icon="checkmark.circle" text="Done — your profile is updated. Review it in Profile." /> : undefined}
         renderItem={({ item }) =>
           item.role === 'user' ? (
             <View style={{ alignSelf: 'flex-end', maxWidth: '85%', paddingHorizontal: 16, paddingVertical: 10, borderRadius: radius.xl, backgroundColor: c.surface }}>

@@ -31,16 +31,16 @@ export interface Palette {
 }
 
 export const dark: Palette = {
-  bg: '#212121',
-  surface: '#2f2f2f',
-  surface2: '#3a3a3a',
-  border: '#3c3c3c',
-  text: '#ececec',
-  muted: '#a4a4a4',
-  accent: '#8e9cff',
+  bg: '#101116',
+  surface: '#1b1d25',
+  surface2: '#262933',
+  border: '#333743',
+  text: '#f3f4fa',
+  muted: '#adb2c3',
+  accent: '#a6afff',
   accentFg: '#111111',
   danger: '#ff7a7a',
-  success: '#4ade80',
+  success: '#66ddb2',
   overlay: 'rgba(0,0,0,0.6)',
   hl: {
     comment: '#8b949e',
@@ -59,15 +59,15 @@ export const dark: Palette = {
 
 export const light: Palette = {
   bg: '#ffffff',
-  surface: '#f4f4f4',
-  surface2: '#e8e8e8',
-  border: '#e3e3e3',
-  text: '#0d0d0d',
-  muted: '#6a6a6a',
-  accent: '#4f46e5',
+  surface: '#f2f3f9',
+  surface2: '#e7e9f2',
+  border: '#dcdfe9',
+  text: '#181b27',
+  muted: '#5a6070',
+  accent: '#4a44c2',
   accentFg: '#ffffff',
   danger: '#dc2626',
-  success: '#16a34a',
+  success: '#087958',
   overlay: 'rgba(0,0,0,0.35)',
   hl: {
     comment: '#6e7781',

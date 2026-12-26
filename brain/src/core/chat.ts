@@ -2,6 +2,7 @@
  * POST /v1/chat: one turn = conversation + user message + streaming assistant message + a run whose events are
  * persisted. The turn runs as DO background work, independent of the HTTP connection that started it.
  */
+import { COUNCIL_UNAVAILABLE, GENERATION_MODEL } from './generation'
 import type { Attachment, ChatRequest, Conversation, Effort, ErrorCode, Id, Message, Usage } from '../../../shared/protocol'
 import { BrainError, type ChatMessage, type ContentPart, type LoopResult, type TurnInput, type TurnPlan } from '../contracts'
 import { attachmentToContentWith, getAttachment } from './attachments'
@@ -39,6 +40,7 @@ function validate(body: unknown): ChatRequest {
   }
   if (!req.text.trim() && !req.attachmentIds?.length && !req.regenerateMessageId) throw badRequest('Say something first')
   if (req.options !== undefined && !isObj(req.options)) throw badRequest('options must be an object')
+  if (req.options?.council != null && (!Array.isArray(req.options.council) || req.options.council.length)) throw badRequest(COUNCIL_UNAVAILABLE)
   for (const id of [req.options?.assistantId, req.options?.projectId]) {
     if (id !== undefined && (typeof id !== 'string' || !id.trim() || id.length > 200)) throw badRequest('Invalid assistant or project ID')
   }
@@ -69,7 +71,7 @@ export function startChat(core: BrainCore, body: unknown): Response {
       assistantId: req.options?.assistantId,
       projectId: req.options?.projectId,
       incognito: req.options?.incognito,
-      model: req.options?.model && req.options.model !== 'auto' ? req.options.model : undefined,
+      model: GENERATION_MODEL,
     })
   }
 
@@ -198,7 +200,15 @@ export async function toChatMessages(ctx: CoreRunContext, history: Message[]): P
     }
     const parts: ContentPart[] = []
     if (m.text.trim()) parts.push({ type: 'text', text: m.text })
-    for (const a of m.attachments) parts.push(await attachmentToContentWith(ctx.files, a))
+    for (const a of m.attachments) {
+      try {
+        parts.push(await attachmentToContentWith(ctx.files, a))
+      } catch (err) {
+        if (i === userIdx.at(-1)) throw err
+        // A failed attachment must not block all subsequent replies in this chat.
+        parts.push({ type: 'text', text: '[An earlier attachment could not be read.]' })
+      }
+    }
     out.push({ role: 'user', content: parts })
   }
   return out
@@ -213,21 +223,19 @@ function turnInput(core: BrainCore, conv: Conversation, history: Message[], user
     userText: userMsg.text,
     attachments: userMsg.attachments,
     options: {
-      model: o.model ?? conv.model ?? 'auto',
+      model: GENERATION_MODEL,
       effort: (o.effort ?? conv.effort ?? s.defaultEffort) as Effort,
-      webSearch: o.webSearch ?? s.webSearchDefault,
+      webSearch: o.webSearch === 'off' || o.webSearch === 'on' ? o.webSearch : s.webSearchDefault,
       verify: o.verify ?? false,
     },
   }
   if (o.research === true && input.options.webSearch !== 'off') input.options.research = true
-  if (o.council?.length) input.options.council = o.council
   const assistantId = o.assistantId ?? conv.assistantId
   if (assistantId) {
     input.options.assistantId = assistantId
     const assistant = core.agents.hooks.getAssistant?.(core.db, assistantId)
     if (assistant) {
       input.assistant = assistant
-      if (input.options.model === 'auto') input.options.model = assistant.model
       if ((!o.effort || o.effort === 'auto') && !conv.effort && assistant.effort) input.options.effort = assistant.effort
     }
   }
@@ -259,6 +267,8 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
     const branch = listMessages(db, conversationId, { headMessageId: userMsg.id })
     const compacted = await compact(core, ctx, conversationId, branch)
     input = turnInput(core, conv, compacted.history, userMsg, req, compacted.summary)
+    ctx.webOff = input.options.webSearch === 'off'
+    ctx.hasAttachments = !!input.attachments?.length
     ctx.projectId = input.options.projectId
     ctx.assistantTools = input.assistant?.tools
     ctx.memoryDisabled = !ctx.settings().memoryEnabled || (!!input.options.assistantId && !input.assistant?.memory)
@@ -275,8 +285,9 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
       result = await core.agents.hooks.runDelegated(input, plan, ctx)
     } else {
       result = await runAgentLoopImpl(ctx, {
-        model: plan.model,
-        fallbacks: plan.fallbacks,
+        model: GENERATION_MODEL,
+        onlineQuery: ctx.webOff ? undefined : input.userText,
+        webOff: ctx.webOff,
         messages,
         tools: resolveTools(ctx, plan.tools),
         reasoning: plan.reasoning,
@@ -290,7 +301,7 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
 
     let text = result.text
     if (plan.verify && result.finishReason !== 'cancelled' && result.finishReason !== 'budget_exceeded' && text.trim()) {
-      const check = ctx.step('check', 'Checking the answer', { model: core.settings().criticModel })
+      const check = ctx.step('check', 'Checking the answer', { model: GENERATION_MODEL })
       try {
         const v = await core.harness.hooks.verify(input, plan, result, ctx)
         if (!v.ok && v.revised?.trim()) {
@@ -314,7 +325,7 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
       text = result.finishReason === 'max_steps' ? 'I ran out of steps before finishing. Ask me to continue.' : ''
       if (!text) {
         status = 'error'
-        error = { code: 'provider_error', message: 'The model returned an empty answer. Try again or pick another model.' }
+        error = { code: 'provider_error', message: 'The model returned an empty answer. Please try again.' }
       }
     }
     final = persist(core, ctx, assistantId, { text, status, error, result })

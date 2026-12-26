@@ -29,8 +29,9 @@ export default function MemoryScreen() {
   const [kind, setKind] = useState<MemoryKind | 'all'>('all')
   const memories = useQuery({ queryKey: queryKeys.memories(), queryFn: async () => (await getClient().memories()).memories })
   const settings = useBrainSettings()
-  const list = useMemo(() => sortMemories((memories.data ?? []).filter((m) =>
-    scope === '*' || (m.projectId ?? '') === scope), kind, q), [memories.data, kind, q, scope])
+  const inScope = useMemo(() => (memories.data ?? []).filter(m => scope === '*' || (m.projectId ?? '') === scope), [memories.data, scope])
+  const list = useMemo(() => sortMemories([...inScope], kind, q), [inScope, kind, q])
+  const changeScope = (id: string) => { setScope(id); setKind('all') }
 
   const refresh = () => void qc.invalidateQueries({ queryKey: queryKeys.memories() })
   const togglePin = async (m: Memory) => {
@@ -91,19 +92,19 @@ export default function MemoryScreen() {
               {settings.data && !settings.data.memoryEnabled ? <Banner icon="pause.circle" text="Memory is off — nothing is read or learned. Turn it on in Settings." tone="accent" /> : null}
               {scoped ? (
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  <Chip label="All spaces" selected={scope === '*'} onPress={() => setScope('*')} />
-                  <Chip label="Personal" selected={scope === ''} onPress={() => setScope('')} />
-                  {projects.data?.map((p) => <Chip key={p.id} icon="folder" label={p.name} selected={scope === p.id} onPress={() => setScope(p.id)} />)}
+                  <Chip label="All spaces" selected={scope === '*'} onPress={() => changeScope('*')} />
+                  <Chip label="Personal" selected={scope === ''} onPress={() => changeScope('')} />
+                  {projects.data?.map((p) => <Chip key={p.id} icon="folder" label={p.name} selected={scope === p.id} onPress={() => changeScope(p.id)} />)}
                 </ScrollView>
               ) : null}
               <TextField value={q} onChangeText={setQ} placeholder="Search memory" accessibilityLabel="Search memory" leading={<Icon name="magnifyingglass" size={16} color={c.muted} />} clearButtonMode="while-editing" autoCorrect={false} />
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                <Chip label={`All · ${memories.data.length}`} selected={kind === 'all'} onPress={() => setKind('all')} />
+              {inScope.length > 0 ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                <Chip label={`All · ${inScope.length}`} selected={kind === 'all'} onPress={() => setKind('all')} />
                 {MEMORY_KINDS.map((k) => {
-                  const n = memories.data!.filter((m) => m.kind === k.value).length
+                  const n = inScope.filter((m) => m.kind === k.value).length
                   return n ? <Chip key={k.value} label={`${k.plural} · ${n}`} icon={k.icon} selected={kind === k.value} onPress={() => setKind(k.value)} /> : null
                 })}
-              </ScrollView>
+              </ScrollView> : null}
               {memories.error ? <Banner text={`Couldn't refresh. ${errorCopy(memories.error)}`} actionLabel="Retry" onAction={refresh} /> : null}
             </View>
           }

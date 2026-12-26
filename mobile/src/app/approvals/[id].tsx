@@ -1,7 +1,7 @@
 import type { Approval } from '@shared/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import * as Haptics from 'expo-haptics'
-import { router, Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useLocalSearchParams, useNavigation } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
@@ -9,7 +9,7 @@ import { errorCopy } from '@/api/errors'
 import { queryKeys } from '@/api/queries'
 import { Button } from '@/components/button'
 import { ListGroup, SwitchRow } from '@/components/list'
-import { Banner, ErrorState, LoadingState } from '@/components/states'
+import { Banner, EmptyState, ErrorState, LoadingState } from '@/components/states'
 import { AppText } from '@/components/text'
 import { TextField } from '@/components/text-field'
 import { toast } from '@/components/toast'
@@ -29,6 +29,13 @@ const fieldLabel = (k: string) => k.charAt(0).toUpperCase() + k.slice(1).replace
 /** One approval: exactly what will happen, editable fields, approve / reject, and "always allow this tool". */
 export default function ApprovalScreen() {
   const { c } = useTheme()
+  const navigation = useNavigation()
+  const close = () => {
+    // A notification can open this screen directly. Never dismiss a different screen after an async action.
+    if (!navigation.isFocused()) return
+    if (router.canGoBack()) router.back()
+    else router.replace('/')
+  }
   const qc = useQueryClient()
   const { id } = useLocalSearchParams<{ id: string }>()
   const list = useQuery({ queryKey: queryKeys.approvals, queryFn: async () => (await getClient().approvals()).approvals })
@@ -41,7 +48,16 @@ export default function ApprovalScreen() {
 
   if (!approval) {
     if (list.error) return <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-    if (list.data) return <ErrorState error={new Error('This approval is gone.')} />
+    if (list.data) {
+      return (
+        <EmptyState
+          icon="tray"
+          title="Approval no longer available"
+          text="This request may already have been handled."
+          action={<Button label="Close" variant="secondary" onPress={close} />}
+        />
+      )
+    }
     return <LoadingState />
   }
 
@@ -58,7 +74,7 @@ export default function ApprovalScreen() {
       if (always) void qc.invalidateQueries({ queryKey: queryKeys.settings })
       void Haptics.notificationAsync(decision === 'approve' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Warning)
       toast(decision === 'approve' ? 'Approved' : 'Rejected', decision === 'approve' ? 'success' : 'info')
-      router.back()
+      close()
     } catch (err) {
       setError(errorCopy(err))
     } finally {

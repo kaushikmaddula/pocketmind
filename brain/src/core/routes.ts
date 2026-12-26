@@ -1,4 +1,5 @@
 /** Core HTTP routes (see shared/protocol.ts for the contract). Module routes are merged in by the DO. */
+import { GENERATION_MODEL } from './generation'
 import type { MeResponse } from '../../../shared/protocol'
 import { PROTOCOL_VERSION } from '../../../shared/protocol'
 import type { Route } from '../contracts'
@@ -39,6 +40,7 @@ export function coreRoutes(core: BrainCore): Route[] {
           timezone: s.timezone,
           features: [
             'chat',
+            'single_model',
             'resume',
             'branches',
             'project_memory',
@@ -71,7 +73,7 @@ export function coreRoutes(core: BrainCore): Route[] {
         const ledger = createLedger(db, ctx.settings, undefined)
         ledger.check()
         const results = await sourceSearch({ query: body.query, site: body.site, recency: body.recency, count: 7 }, {
-          env: ctx.env, signal: req.signal, now: ctx.now, settings: ctx.settings, chargeUsage: ledger.charge,
+          env: ctx.env, signal: req.signal, now: ctx.now, settings: ctx.settings, reserveCost: ledger.reserve, chargeUsage: ledger.charge,
         })
         return Response.json({ results }, { headers: { 'Cache-Control': 'private, no-store' } })
       },
@@ -195,7 +197,7 @@ export function coreRoutes(core: BrainCore): Route[] {
         return res
       },
     },
-    { method: 'GET', path: '/v1/models', handler: async () => json({ models: await core.baseModels.catalog() }) },
+    { method: 'GET', path: '/v1/models', handler: async () => json({ models: (await core.baseModels.catalog()).filter((m) => m.id === GENERATION_MODEL) }) },
     { method: 'GET', path: '/v1/diagnostics', handler: async () => json(await diagnostics(core)) },
 
     // ── settings + usage

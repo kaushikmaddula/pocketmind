@@ -2,12 +2,13 @@
  * Subagents: one role preset + task → a silent runAgentLoop with its own model, tools, step budget and dollar cap.
  * Nested tool steps hang under the agent's step so the owner sees a tree ("Researcher → Searching…").
  */
-import type { Citation } from '../../../shared/protocol'
+import { GENERATION_MODEL } from '../core/generation'
+import { webDisabled } from '../core/web'
 import { BrainError, type AgentResult, type AgentSpec, type LoopResult, type RunContext } from '../contracts'
 import { runAgentLoop } from '../core/api'
 import { getAssistant } from './assistants'
 import { CostMeter, clip, errorMessage, isAbort, meteredModels, withOverrides } from './lib/ctx'
-import { ORCHESTRATION_TOOLS, ROLES, modelForRole, resolveTools, systemPromptFor } from './roles'
+import { ORCHESTRATION_TOOLS, ROLES, resolveTools, systemPromptFor } from './roles'
 
 export interface RunAgentOptions {
   /** stream the agent's text to the run (background agent tasks); subagents inside a turn stay silent */
@@ -16,6 +17,8 @@ export interface RunAgentOptions {
   allowOrchestration?: boolean
   /** step title override */
   title?: string
+  /** Trusted planner angle or the owner's watch prompt, without scheduling instructions. */
+  publicQuery?: string
 }
 
 export interface AgentRunResult extends AgentResult {
@@ -27,28 +30,13 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
   const preset = ROLES[spec.role] ?? ROLES.custom
   const settings = ctx.settings()
   const assistant = spec.assistantId ? getAssistant(ctx.db, spec.assistantId) : undefined
-  const model =
-    spec.model && spec.model !== 'auto'
-      ? spec.model
-      : assistant && assistant.model && assistant.model !== 'auto'
-        ? assistant.model
-        : modelForRole(spec.role, settings)
+  const model = GENERATION_MODEL
+  const webOff = webDisabled(ctx)
+  // Nested model-generated tasks can include memories or previous tool outputs. Share only the original seed.
+  const onlineQuery = opts.publicQuery ?? ctx.webSession?.query ?? spec.task
 
   const toolNames = spec.tools ?? (assistant && assistant.tools.length ? assistant.tools : preset.tools)
-  const registered = resolveTools(ctx.tools(), toolNames).filter((t) => opts.allowOrchestration || !ORCHESTRATION_TOOLS.has(t.name))
-  // Only fetched sources can enter a research report. Model-supplied URLs and annotations are unverified.
-  const evidence: Citation[] = []
-  const tools = registered.map((tool) => {
-    if (spec.role !== 'researcher' || !['web_search', 'web_fetch'].includes(tool.name)) return tool
-    return {
-      ...tool,
-      async run(...args: Parameters<typeof tool.run>) {
-        const result = await tool.run(...args)
-        if (!result.isError && result.citations) evidence.push(...result.citations)
-        return result
-      },
-    }
-  })
+  const tools = resolveTools(ctx.tools(), toolNames).filter((t) => opts.allowOrchestration || !ORCHESTRATION_TOOLS.has(t.name))
   const perTask = settings.budget?.perTaskUsd
   const cap = Math.min(spec.budgetUsd ?? preset.budgetUsd, perTask && perTask > 0 ? perTask : Number.POSITIVE_INFINITY)
   const maxSteps = Math.max(1, Math.min(spec.maxSteps ?? preset.maxSteps, 30))
@@ -63,9 +51,20 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
   const stop = new AbortController()
   const meter = new CostMeter(cap, () => stop.abort(new BrainError('budget_exceeded', 'subagent budget reached')))
   const signal = AbortSignal.any([ctx.signal, stop.signal])
+  let pending = 0
   const child = withOverrides(ctx, {
     models: meteredModels(ctx.models, meter),
     signal,
+    webOff,
+    reserveCost(usd) {
+      if (meter.spent + pending + usd > cap) throw new BrainError('budget_exceeded', 'Not enough agent budget left for Exa.', false, 402)
+      const release = ctx.reserveCost?.(usd)
+      pending += usd
+      return () => {
+        pending -= usd
+        release?.()
+      }
+    },
     chargeUsage(feature, name, usage) {
       ctx.chargeUsage(feature, name, usage)
       meter.add(usage.costUsd)
@@ -79,6 +78,8 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
   try {
     const loop = await runAgentLoop(child, {
       model,
+      onlineQuery,
+      webOff,
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: user },
@@ -90,7 +91,6 @@ export async function runAgent(spec: AgentSpec, ctx: RunContext, opts: RunAgentO
       parentStepId: step.id,
       maxTokens: 4000,
     })
-    if (spec.role === 'researcher') loop.citations = evidence
     // core's loop stops "cleanly" (no throw) on budget/abort and reports it in finishReason
     if (loop.finishReason === 'cancelled' && ctx.signal.aborted) {
       step.fail('Stopped')

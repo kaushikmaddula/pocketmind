@@ -6,7 +6,6 @@ import type { BrainModule, Tool } from '../contracts'
 import { ARTIFACT_MIGRATIONS, artifactRoutes, createArtifact, updateArtifact } from './artifacts'
 import { runCode } from './code/run-code'
 import { convertCurrency } from './currency'
-import { generateImage } from './generate-image'
 import { libraryRoutes, onLibraryTimer } from './library/routes'
 import { LIBRARY_MIGRATIONS } from './library/store'
 import { readLibraryItem, searchLibrary } from './library/tools'
@@ -27,7 +26,6 @@ export const ALL_TOOLS: Tool[] = [
   searchLibrary,
   readLibraryItem,
   readAttachment,
-  generateImage,
   createArtifact,
   updateArtifact,
   weather,

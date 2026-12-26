@@ -1,4 +1,5 @@
 /** PDF → text per page with unpdf (a serverless build of pdf.js that runs in Workers). */
+import { BrainError } from '../../contracts'
 import { extractText, getDocumentProxy, getMeta } from 'unpdf'
 
 export interface PdfText {
@@ -34,6 +35,20 @@ export async function extractPdf(bytes: Uint8Array, maxPages = 500): Promise<Pdf
   } finally {
     await (pdf as unknown as { destroy?: () => Promise<void> }).destroy?.().catch(() => undefined)
   }
+}
+
+// Passing a PDF to a provider can trigger third-party OCR. Extract the text layer here.
+export async function extractReadablePdf(bytes: Uint8Array): Promise<PdfText> {
+  let pdf: PdfText
+  try {
+    pdf = await extractPdf(bytes)
+  } catch {
+    throw new BrainError('bad_request', 'This PDF could not be read. Send an unlocked PDF or page images.', false, 422)
+  }
+  if (!pdf.pages.some((page) => page.trim())) {
+    throw new BrainError('bad_request', 'This PDF has no readable text layer. Upload scanned pages as images or send a searchable PDF.', false, 422)
+  }
+  return pdf
 }
 
 /** A scanned PDF has pages but almost no text layer; it needs OCR. */

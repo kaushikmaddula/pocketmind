@@ -5,9 +5,10 @@
 import type { Citation } from '../../../shared/protocol'
 import type { Id } from '../../../shared/protocol'
 import { publicSource, sourceLabel } from '../tools/util/exa'
-import type { ChatMessage, RunContext, Usage } from '../contracts'
+import { BrainError, type ChatMessage, type RunContext, type Usage } from '../contracts'
 import { addUsage, clip, emptyUsage, errorMessage, mapLimit } from './lib/ctx'
-import { modelForRole, ownerContext } from './roles'
+import { GENERATION_MODEL } from '../core/generation'
+import { eligibleQuery, startWebSession, webDisabled } from '../core/web'
 import { runAgent, type AgentRunResult } from './subagent'
 
 export type ResearchDepth = 'quick' | 'standard' | 'deep'
@@ -15,8 +16,6 @@ export type ResearchDepth = 'quick' | 'standard' | 'deep'
 export interface ResearchOptions {
   question: string
   depth?: ResearchDepth
-  /** recent conversation, so follow-ups ("and in Bangalore?") make sense */
-  conversation?: string
   /** harness system messages (profile, memories, style) for the writer */
   system?: ChatMessage[]
   /** emit writer text as `text` events (chat turn / task stream) */
@@ -90,9 +89,8 @@ const CRITIC_SCHEMA = {
   },
 }
 
-export async function planResearch(ctx: RunContext, question: string, n: number, conversation?: string): Promise<{ plan: Plan; usage: Usage }> {
-  const s = ctx.settings()
-  const model = modelForRole('planner', s)
+export async function planResearch(ctx: RunContext, question: string, n: number): Promise<{ plan: Plan; usage: Usage }> {
+  const model = GENERATION_MODEL
   const messages: ChatMessage[] = [
     {
       role: 'system',
@@ -101,10 +99,10 @@ export async function planResearch(ctx: RunContext, question: string, n: number,
         `Return exactly ${n} sub-questions, most important first. Together they must cover everything needed for a complete, decision-ready answer; no overlap.`,
         'Keep sub-questions suitable for public search. Do not copy private profile, conversation, or account details into them.',
         'Make each sub-question self-contained and specific (product, place, currency). Ask for the latest/current information rather than pinning a month or year, and never invent usage figures, budgets or constraints the owner did not give.',
-        ownerContext(s, ctx.now()),
+        'Today is ' + ctx.now().toISOString().slice(0, 10),
       ].join('\n'),
     },
-    { role: 'user', content: conversation ? `Conversation so far:\n${conversation}\n\nQuestion: ${question}` : question },
+    { role: 'user', content: question },
   ]
   try {
     const plan = await ctx.models.json<Plan>({
@@ -115,10 +113,20 @@ export async function planResearch(ctx: RunContext, question: string, n: number,
       responseSchema: { name: 'research_plan', schema: PLAN_SCHEMA },
       signal: ctx.signal,
     })
-    const questions = (plan.questions ?? []).filter((q) => q && typeof q.question === 'string' && q.question.trim()).slice(0, n)
+    // Never launch an agent with sensitive or duplicate terms. A wholly unusable plan falls back to
+    // one search for the original, validated question instead of completing a research turn without Exa.
+    const seen = new Set<string>()
+    const questions: Plan['questions'] = []
+    for (const q of plan.questions ?? []) {
+      const term = typeof q?.question === 'string' ? eligibleQuery(ctx, q.question) : undefined
+      if (!term || seen.has(term.toLowerCase())) continue
+      seen.add(term.toLowerCase())
+      questions.push({ question: term, why: q.why })
+      if (questions.length === n) break
+    }
     if (questions.length) return { plan: { questions, answerShape: plan.answerShape }, usage: emptyUsage() }
   } catch (err) {
-    if (ctx.signal.aborted) throw err
+    if (ctx.signal.aborted || (err instanceof BrainError && (err.code === 'budget_exceeded' || err.code === 'cancelled'))) throw err
     console.warn('Research planner unavailable. Using the original question.')
   }
   return { plan: { questions: [{ question }] }, usage: emptyUsage() }
@@ -155,22 +163,25 @@ export function writerPrompt(question: string, findings: string, sources: Citati
 }
 
 export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promise<ResearchOutcome> {
-  const s = ctx.settings()
   const depth = DEPTH[opts.depth ?? 'standard']
   let usage = emptyUsage()
   let calls = 0
 
   const unavailable = (text: string, questions: string[] = []): ResearchOutcome => {
     if (opts.stream) ctx.emit({ type: 'text', delta: text })
-    return { text, citations: [], usage, model: modelForRole('researcher', s), steps: calls, questions, issues: [text], findings: [] }
+    return { text, citations: [], usage, model: GENERATION_MODEL, steps: calls, questions, issues: [text], findings: [] }
   }
+  if (webDisabled(ctx)) return unavailable('Web search is off. Turn on Web to run Exa research.')
+  const original = eligibleQuery(ctx, opts.question)
+  if (!original) return unavailable('Exa research was skipped for privacy. Use a public question without personal details or attachments.')
+  startWebSession(ctx, original)
   if (!ctx.tools().some((tool) => tool.name === 'web_search')) {
     return unavailable('Exa research is unavailable. Check the EXA_API_KEY secret on the Brain. No other search provider was used.')
   }
 
   // 1. plan
-  const planStep = ctx.step('plan', 'Planning the research', { parentId: opts.parentStepId, model: modelForRole('planner', s) })
-  const { plan } = await planResearch(ctx, opts.question, depth.agents, opts.conversation)
+  const planStep = ctx.step('plan', 'Planning the research', { parentId: opts.parentStepId, model: GENERATION_MODEL })
+  const { plan } = await planResearch(ctx, original, depth.agents)
   calls++
   planStep.done(plan.questions.map((q, i) => `${i + 1}. ${q.question}`).join('\n'))
 
@@ -187,6 +198,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
         parentStepId: group.id,
       },
       ctx,
+      { publicQuery: q.question },
     ),
   )
   if (ctx.signal.aborted) throw ctx.signal.reason ?? new Error('cancelled')
@@ -209,7 +221,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
     .join('\n\n')
 
   // 3. writer, streamed
-  const writerModel = modelForRole('writer', s)
+  const writerModel = GENERATION_MODEL
   const writeStep = ctx.step('agent', 'Writing the cited answer', { name: 'writer', parentId: opts.parentStepId, model: writerModel })
   const messages: ChatMessage[] = [
     ...(opts.system ?? []),
@@ -222,7 +234,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   ]
   let text = ''
   let writerUsage: Usage | undefined
-  let finalModel = writerModel
+  let finalModel: string = writerModel
   for await (const chunk of ctx.models.stream({ model: writerModel, messages, feature: 'research', maxTokens: 6000, signal: ctx.signal })) {
     if (chunk.type === 'text') {
       text += chunk.delta
@@ -241,7 +253,7 @@ export async function runResearch(ctx: RunContext, opts: ResearchOptions): Promi
   // 4. critic
   const issues: string[] = []
   if (text.trim()) {
-    const criticModel = modelForRole('critic', s)
+    const criticModel = GENERATION_MODEL
     const check = ctx.step('check', 'Checking the answer against the sources', { parentId: opts.parentStepId, model: criticModel })
     try {
       const verdict = await ctx.models.json<{ ok: boolean; issues: string[]; revised?: string }>({

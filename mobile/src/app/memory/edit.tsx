@@ -47,9 +47,9 @@ export default function EditMemory() {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: c.surface }} contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: 48 }} keyboardShouldPersistTaps="handled" contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets>
-      <Stack.Screen options={{ title: existing ? 'Edit memory' : 'New memory', headerRight: () => <Button label="Save" size="sm" loading={saving} disabled={!text.trim() || (!!id && !existing) || (!!scope && !scoped)} onPress={() => void save()} /> }} />
-      <TextField label="What should PocketMind remember?" value={text} onChangeText={setText} lines={4} autoFocus={!existing} placeholder="e.g. I'm vegetarian" error={error} />
+    <ScrollView style={{ flex: 1, backgroundColor: c.surface }} contentContainerStyle={{ padding: 16, gap: 20, paddingBottom: 48 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="interactive" contentInsetAdjustmentBehavior="automatic" automaticallyAdjustKeyboardInsets>
+      <Stack.Screen options={{ title: existing ? 'Edit memory' : 'New memory', headerLeft: () => <Button label="Cancel" size="sm" variant="ghost" disabled={saving} onPress={() => router.canGoBack() ? router.back() : router.replace('/memory')} />, headerRight: () => <Button label="Save" size="sm" loading={saving} disabled={!text.trim() || (!!id && !existing) || (!!scope && !scoped)} onPress={() => void save()} /> }} />
+      <TextField label="What should PocketMind remember?" value={text} onChangeText={setText} lines={4} placeholder="e.g. I'm vegetarian" error={error} />
       <View style={{ gap: 8 }}>
         <AppText variant="label" color="muted" style={{ paddingHorizontal: 4 }}>
           Kind

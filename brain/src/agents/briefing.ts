@@ -2,6 +2,7 @@
  * Morning briefing: calendar + important mail (Google), project health (GitHub/Vercel), what's pending on the Brain,
  * then a writer with the owner's personal context adds weather and a few items matching their interests.
  */
+import { GENERATION_MODEL } from '../core/generation'
 import type { Approval, Briefing } from '../../../shared/protocol'
 import type { Db, Route, RunContext, SqlValue } from '../contracts'
 import * as core from '../core/api'
@@ -86,15 +87,18 @@ export async function buildBriefing(ctx: RunContext): Promise<BriefingOutcome> {
   if (sections.has('tasks')) data.push(`## PocketMind\n${brainStatus(ctx.db, now)}`)
   gather.done(`${data.length} sections`)
 
-  const system = await ownerSystem(ctx, 'Write my morning briefing', s.routing.writing || s.routing.chat)
+  const system = await ownerSystem(ctx, 'Write my morning briefing', GENERATION_MODEL)
   const tools = resolveTools(ctx.tools(), ['weather', 'web_search', 'web_fetch', 'get_time'])
   const extras = [
     sections.has('weather') ? "- Today's weather where the owner lives (use the weather tool; the city is in your context/profile — skip if unknown). One line: conditions, high/low °C, rain chance, and whether to carry an umbrella." : '',
     sections.has('interests') ? "- 2–3 short items from the last 24–48 hours that match the owner's interests and work from the profile (use web_search; one line each with a link). Skip generic headlines." : '',
   ].filter(Boolean)
   const loop = await core.runAgentLoop(ctx, {
-    model: s.routing.writing || s.routing.chat,
+    model: GENERATION_MODEL,
     feature: 'briefing',
+    // Never use inbox, calendar or saved interests as a public query.
+    onlineQuery: sections.has('interests') ? 'Latest technology and business news from the past 24 hours' : undefined,
+    webOff: s.webSearchDefault === 'off',
     streamToOwner: true,
     maxSteps: 6,
     maxTokens: 2500,

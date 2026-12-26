@@ -15,6 +15,8 @@ import {
   type ToolResult,
   type ToolSpec,
 } from '../contracts'
+import { GENERATION_MODEL } from './generation'
+import { ground } from './web'
 import { getAttachment, saveAttachment } from './attachments'
 import { parseDataUrl, parseJson, isObj, truncate } from './util'
 
@@ -143,8 +145,6 @@ async function runToolCall(ctx: RunContext, opts: LoopOptions, tools: Map<string
 
 export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Promise<LoopResult> {
   const maxSteps = Math.max(1, opts.maxSteps ?? DEFAULT_MAX_STEPS)
-  const tools = new Map(opts.tools.map((t) => [t.name, t]))
-  const specs = opts.tools.map(toolSpec)
   const transcript: ChatMessage[] = [...opts.messages]
   const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
   const citations: Citation[] = []
@@ -152,7 +152,7 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
   const imageIds: Id[] = []
   let text = ''
   let reasoning = ''
-  let model = opts.model
+  let model = GENERATION_MODEL as string
   let finishReason = 'stop'
   let steps = 0
 
@@ -165,6 +165,27 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
   }
 
   try {
+    if (ctx.signal.aborted) throw new BrainError('cancelled', 'Stopped', false, 499)
+    const { evidence, query, tools: enabled, notice, failure } = await ground(ctx, opts)
+    const tools = new Map(enabled.map((t) => [t.name, t]))
+    const specs = enabled.map(toolSpec)
+    if (evidence) {
+      const id = 'exa_seed'
+      transcript.push(
+        { role: 'assistant', content: null, tool_calls: [{ id, type: 'function', function: { name: 'web_search', arguments: JSON.stringify({ query }) } }] },
+        { role: 'tool', tool_call_id: id, content: evidence.content },
+      )
+      if (mergeCitations(citations, evidence.citations) && opts.streamToOwner) ctx.emit({ type: 'citations', citations: [...citations] })
+    } else if (notice) {
+      const firstTurn = transcript.findIndex((m) => m.role !== 'system')
+      transcript.splice(firstTurn < 0 ? transcript.length : firstTurn, 0, {
+        role: 'system', content: notice + ' Never claim to have verified information online. Disclose this limitation for factual requests.',
+      })
+      if (failure) {
+        text = notice + '\n\n'
+        if (opts.streamToOwner) ctx.emit({ type: 'text', delta: text })
+      }
+    }
     while (steps < maxSteps) {
       if (ctx.signal.aborted) {
         finishReason = 'cancelled'
@@ -178,7 +199,7 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
       const calls: ToolCall[] = []
       let callFinish = 'stop'
       for await (const chunk of ctx.models.stream({
-        model: opts.model,
+        model: GENERATION_MODEL,
         messages: transcript,
         tools: specs.length ? specs : undefined,
         // Last allowed round: tools stay declared (history references them) but the model must answer.
@@ -187,7 +208,6 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
         maxTokens: opts.maxTokens,
         temperature: opts.temperature,
         plugins: opts.plugins,
-        fallbacks: opts.fallbacks,
         feature: opts.feature,
         signal: ctx.signal,
       })) {
@@ -204,7 +224,7 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
             calls.push(chunk.call)
             break
           case 'citations':
-            if (mergeCitations(citations, chunk.citations) && opts.streamToOwner) ctx.emit({ type: 'citations', citations: [...citations] })
+            if (opts.onlineQuery === undefined && !opts.webOff && mergeCitations(citations, chunk.citations) && opts.streamToOwner) ctx.emit({ type: 'citations', citations: [...citations] })
             break
           case 'images': {
             const ids: Id[] = []

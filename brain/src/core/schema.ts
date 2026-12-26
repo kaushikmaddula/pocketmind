@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from './generation'
 /** Core's SQLite schema. Append new statements; never edit an applied one in a way that changes existing data. */
 export const coreMigrations: string[] = [
   `CREATE TABLE IF NOT EXISTS kv (
@@ -74,4 +75,9 @@ export const coreMigrations: string[] = [
 
   `CREATE TABLE IF NOT EXISTS devices (
     token TEXT PRIMARY KEY, platform TEXT NOT NULL, name TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // Old messages and usage rows retain their actual model attribution.
+  `UPDATE conversations SET model = '${GENERATION_MODEL}' WHERE model IS NOT NULL`,
+  `UPDATE kv SET value = json_set(json_remove(value, '$.routing', '$.helperModel', '$.criticModel'),
+     '$.webSearchDefault', CASE WHEN json_extract(value, '$.webSearchDefault') = 'off' THEN 'off' ELSE 'on' END)
+     WHERE ns = 'core' AND key = 'settings' AND json_valid(value)`,
 ]

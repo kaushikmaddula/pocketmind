@@ -1,20 +1,7 @@
-/**
- * Verification: a critic from a different model family than the writer checks the draft against the question, the
- * tool outputs and the owner's profile. Only "major" issues trigger a rewrite, which the writer model does (so the
- * answer keeps its voice), fixing exactly the listed problems.
- */
+/** Verification uses a separate review pass on the same pinned model. */
 import type { ChatMessage, LoopResult, TurnInput, TurnPlan, VerifyResult } from '../contracts'
-import { helperJson, helperText, modelFamily, warn, type HarnessCtx } from './helper'
+import { helperJson, helperText, warn, type HarnessCtx } from './helper'
 import { asArray, asString, clip, isRecord } from './text'
-
-/** Critics to fall back on when settings.criticModel shares the writer's family. Different families, decent price. */
-export const CRITIC_ALTERNATES = ['openai/gpt-6.1-sol', 'google/gemini-3.8-flash', 'anthropic/claude-sonnet-5.5', 'deepseek/deepseek-v4-pro']
-
-export function pickCritic(writer: string, preferred: string | undefined): string {
-  const family = modelFamily(writer)
-  if (preferred && modelFamily(preferred) !== family) return preferred
-  return CRITIC_ALTERNATES.find((m) => modelFamily(m) !== family) ?? preferred ?? CRITIC_ALTERNATES[0]!
-}
 
 export const CRITIC_SYSTEM_PROMPT = `You are a strict reviewer of answers written by a personal AI assistant for its owner. You get the owner's question (with recent context), the owner context the assistant was given (their profile, memories and settings), the evidence the assistant gathered with tools, and the draft answer.
 
@@ -148,8 +135,6 @@ const MIN_DRAFT_CHARS = 120
 export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopResult, ctx: HarnessCtx): Promise<VerifyResult> {
   const text = draft.text.trim()
   if (text.length < MIN_DRAFT_CHARS) return { ok: true, issues: [] }
-  const s = ctx.settings()
-  const critic = pickCritic(draft.model || plan.model, s.criticModel)
   const evidence = evidenceFrom(draft.transcript)
   const owner = ownerContext(plan.system)
   const today = ctx.now().toISOString().slice(0, 10)
@@ -158,7 +143,6 @@ export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopR
   try {
     const raw = await helperJson<Record<string, unknown>>(ctx, {
       feature: 'critic',
-      model: critic,
       system: CRITIC_SYSTEM_PROMPT,
       user: buildCriticInput(input, owner, evidence, text, today),
       schemaName: 'review',
@@ -178,7 +162,6 @@ export async function verifyDraft(input: TurnInput, plan: TurnPlan, draft: LoopR
   try {
     const revised = await helperText(ctx, {
       feature: 'critic',
-      model: draft.model || plan.model,
       system: `${plan.system.map((m) => (m.role === 'system' ? m.content : '')).join('\n\n')}\n\n${REVISE_INSTRUCTIONS}`,
       user: [
         `<question>\n${clip(input.userText, 4000)}\n</question>`,

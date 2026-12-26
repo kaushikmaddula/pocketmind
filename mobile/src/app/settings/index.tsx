@@ -1,7 +1,6 @@
 import type { Effort } from '@shared/protocol'
 import { router, Stack } from 'expo-router'
 import { View } from 'react-native'
-import { useModels } from '@/api/queries'
 import { ListGroup, ListRow, SwitchRow } from '@/components/list'
 import { showMenu } from '@/components/menu'
 import { Screen } from '@/components/screen'
@@ -10,20 +9,17 @@ import { Banner } from '@/components/states'
 import { AppText } from '@/components/text'
 import { errorCopy } from '@/api/errors'
 import { EFFORT_HINTS, EFFORT_LABELS } from '@/features/chat/composer-store'
-import { openModelPicker, shortModelName } from '@/features/models/picker-bridge'
+import { FLASH_LABEL } from '@/features/models/flash'
 import { useSettings } from '@/features/settings/use-settings'
 import { useKv } from '@/lib/kv'
 import { useConnection } from '@/state/connection'
 import { LOCK_TIMEOUTS, useLock } from '@/state/lock'
 import { getThemePref, setThemePref, type ThemePref } from '@/theme'
 
-const SEARCH_LABEL = { auto: 'Auto', on: 'Always', off: 'Never' } as const
 
 /** Settings home: Brain, answers, personal context, agents, money, app. */
 export default function SettingsScreen() {
   const { settings, patch, query } = useSettings()
-  const models = useModels()
-  const names = new Map((models.data ?? []).map((m) => [m.id, m.name]))
   const label = useConnection((s) => s.client?.label)
   const meError = useConnection((s) => s.meError)
   const [theme] = useKv<ThemePref>('pm.theme', getThemePref())
@@ -35,12 +31,14 @@ export default function SettingsScreen() {
       {query.error && !settings ? <Banner tone="danger" icon="exclamationmark.triangle" text={`Brain settings unavailable: ${errorCopy(query.error)}`} actionLabel="Retry" onAction={() => void query.refetch()} /> : null}
 
       <ListGroup title="Brain">
-        <ListRow icon="server.rack" label="Brain connection" detail={label} description={meError ? `Can't reach it right now` : undefined} onPress={() => router.push('/settings/connection')} />
+        <ListRow icon="server.rack" label="Brain connection" description={meError ? "Can’t reach your Brain" : label} onPress={() => router.push('/settings/connection')} />
         <ListRow icon="iphone" label="On this iPhone" description="Private writing with Apple Intelligence" onPress={() => router.push('/local')} />
         <ListRow icon="powerplug" label="Connectors" description="GitHub, Google, Vercel, Notion…" onPress={() => router.push('/settings/connectors')} />
       </ListGroup>
 
-      <ListGroup title="Answers" footer="Cloud answers use OpenRouter. Auto selects a model for each message. Web search sends search terms to Exa.">
+      <ListGroup title="Answers" footer="Exa receives search terms for online questions. Turn it off for private topics. Search and model calls use your budget.">
+        <ListRow icon="cpu" label={FLASH_LABEL} description="V4.1 Flash 1214 via OpenRouter for chat, research and tasks" />
+        <SwitchRow label="Search with Exa" icon="globe" disabled={!settings} value={settings?.webSearchDefault !== 'off'} onValueChange={(on) => void patch({ webSearchDefault: on ? 'on' : 'off' })} />
         <ListRow
           icon="brain"
           label="Default effort"
@@ -53,16 +51,6 @@ export default function SettingsScreen() {
             )
           }
         />
-        <ListRow
-          icon="globe"
-          label="Exa web search"
-          detail={settings ? SEARCH_LABEL[settings.webSearchDefault] : '…'}
-          disabled={!settings}
-          onPress={() => showMenu((['auto', 'on', 'off'] as const).map((v) => ({ label: SEARCH_LABEL[v], onPress: () => void patch({ webSearchDefault: v }) })), { title: 'Search the web' })}
-        />
-        <ListRow icon="arrow.triangle.branch" label="Model for each job" description="Routing table" onPress={() => router.push('/settings/routing')} />
-        <ListRow icon="wand.and.stars" label="Helper model" detail={settings ? shortModelName(settings.helperModel, names) : '…'} description="Titles, memory, routing" disabled={!settings} onPress={() => openModelPicker({ title: 'Helper model', selected: [settings!.helperModel], onPick: ([m]) => m && void patch({ helperModel: m }) })} />
-        <ListRow icon="checkmark.seal" label="Checker model" detail={settings ? shortModelName(settings.criticModel, names) : '…'} description="Verifies answers" disabled={!settings} onPress={() => openModelPicker({ title: 'Checker model', selected: [settings!.criticModel], onPick: ([m]) => m && void patch({ criticModel: m }) })} />
         <ListRow icon="hand.raised" label="Auto-approve" detail={settings ? String(settings.autoApproveTools.length) : '…'} description="Actions that don't ask first" onPress={() => router.push('/settings/tools')} />
       </ListGroup>
 
@@ -70,7 +58,7 @@ export default function SettingsScreen() {
         <ListRow icon="person.text.rectangle" label="Profile" onPress={() => router.push('/profile')} />
         <ListRow icon="textformat" label="Style card" onPress={() => router.push('/style')} />
         <ListRow icon="brain.head.profile" label="Memory" onPress={() => router.push('/memory')} />
-        <SwitchRow label="Use memory" description="Read what it knows about you in every chat" value={settings?.memoryEnabled ?? true} disabled={!settings} onValueChange={(v) => void patch({ memoryEnabled: v })} />
+        <SwitchRow label="Use memory" description="Recall relevant notes in your current space" value={settings?.memoryEnabled ?? true} disabled={!settings} onValueChange={(v) => void patch({ memoryEnabled: v })} />
         <SwitchRow label="Learn from chats" description="Add new memories automatically" value={settings?.autoLearn ?? true} disabled={!settings || !settings.memoryEnabled} onValueChange={(v) => void patch({ autoLearn: v })} />
       </ListGroup>
 
@@ -79,7 +67,7 @@ export default function SettingsScreen() {
         <ListRow icon="sun.horizon" label="Morning briefing" detail={settings ? (settings.briefing.enabled ? settings.briefing.time : 'Off') : '…'} onPress={() => router.push('/settings/briefing')} />
       </ListGroup>
 
-      <ListGroup title="Money">
+      <ListGroup title="Usage and limits">
         <ListRow icon="dollarsign.circle" label="Budget" detail={settings ? `$${settings.budget.dailyUsd}/day` : '…'} onPress={() => router.push('/settings/budget')} />
         <ListRow icon="chart.bar" label="Usage" onPress={() => router.push('/settings/usage')} />
       </ListGroup>

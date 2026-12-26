@@ -3,7 +3,7 @@ import { BrainError, type ToolContext } from '../contracts'
 import { publication, publicSource, requestExa, sourceLabel, type ExaContext } from './util/exa'
 import { youTubeId } from './util/youtube'
 
-type ReadCtx = ExaContext & Pick<ToolContext, 'db' | 'incognito' | 'projectId'>
+type ReadCtx = ExaContext & Pick<ToolContext, 'db' | 'incognito' | 'projectId' | 'webSession'>
 export interface ReadResult {
   url: string
   title: string
@@ -47,8 +47,24 @@ function cachePut(db: ReadCtx['db'], key: string, r: ReadResult): void {
   }
 }
 
+// Parallel agents often select the same source. Keep one copy per turn even when a fresh crawl is requested.
+const reads = new WeakMap<NonNullable<ToolContext['webSession']>, Map<string, Promise<ReadResult>>>()
+
 export async function readUrl(ctx: ReadCtx, rawUrl: string, opts: { fresh?: boolean } = {}): Promise<ReadResult> {
   const url = publicSource(rawUrl)
+  const session = ctx.webSession
+  if (!session) return readPage(ctx, url, opts)
+  const pages = reads.get(session) ?? new Map<string, Promise<ReadResult>>()
+  reads.set(session, pages)
+  const id = JSON.stringify([url.href, !!opts.fresh])
+  const pending = pages.get(id)
+  if (pending) return pending
+  const page = readPage(ctx, url, opts)
+  pages.set(id, page)
+  return page
+}
+
+async function readPage(ctx: ReadCtx, url: URL, opts: { fresh?: boolean }): Promise<ReadResult> {
   // Never reuse pages from the legacy direct-fetch cache, other projects or temporary chats.
   const key = JSON.stringify(['exa-v1', ctx.projectId ?? null, url.href])
   if (!ctx.incognito && !opts.fresh) {

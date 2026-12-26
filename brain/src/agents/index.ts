@@ -1,7 +1,8 @@
 /**
- * Agents module: subagents, deep research, council, background tasks, schedules (prompt/watch/briefing/review),
+ * Agents module: subagents, deep research, background tasks, schedules (prompt/watch/briefing/review),
  * phone device actions, and assistants/projects CRUD.
  */
+import { GENERATION_MODEL } from '../core/generation'
 import type { AgentsModule } from '../contracts'
 import { ASSISTANT_MIGRATIONS, assistantRoutes, getAssistant, getProject, onImportAssistants } from './assistants'
 import { BRIEFING_MIGRATIONS, DEFAULT_SECTIONS, briefingReadRoutes } from './briefing'
@@ -16,7 +17,10 @@ const staticTools = [...agentTools(), ...deviceTools()]
 
 export const agents: AgentsModule = {
   name: 'agents',
-  migrations: [...ASSISTANT_MIGRATIONS, ...TASK_MIGRATIONS, ...SCHEDULE_MIGRATIONS, ...BRIEFING_MIGRATIONS],
+  migrations: [
+    ...ASSISTANT_MIGRATIONS, ...TASK_MIGRATIONS, ...SCHEDULE_MIGRATIONS, ...BRIEFING_MIGRATIONS,
+    `UPDATE assistants SET model = '${GENERATION_MODEL}'`,
+  ],
   routes: [...assistantRoutes, ...taskRoutes, ...scheduleRoutes, ...briefingReadRoutes],
   tools: () => staticTools,
   onTimer: onScheduleTimer,

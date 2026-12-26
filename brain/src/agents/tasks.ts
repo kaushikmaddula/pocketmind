@@ -265,6 +265,7 @@ export function taskContext(run: RunContext, taskId: Id, controller: AbortContro
 /** Starts a task in the background on its own run. Returns immediately with the run id. */
 export function startTask(rc: RouteContext, task: TaskRow, runner: TaskRunner): Id {
   const run = rc.createRun({ taskId: task.id, conversationId: task.conversationId, assistantId: task.assistantId })
+  run.webOff = run.settings().webSearchDefault === 'off'
   const controller = new AbortController()
   active.set(task.id, controller)
   const now = () => rc.now().getTime()

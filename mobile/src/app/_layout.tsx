@@ -20,6 +20,9 @@ applyThemePref()
 startNetworkWatch()
 startLockWatch()
 
+// Keep a way home when a widget opens a nested screen on cold launch.
+export const unstable_settings = { anchor: '(drawer)' }
+
 export default function RootLayout() {
   const { c, dark } = useTheme()
   const status = useConnection((s) => s.status)
@@ -59,10 +62,9 @@ export default function RootLayout() {
             >
               <Stack.Protected guard={paired}>
                 <Stack.Screen name="(drawer)" options={{ headerShown: false }} />
-                <Stack.Screen name="model-picker" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.75, 1], sheetGrabberVisible: true, headerShown: false, contentStyle: { backgroundColor: c.surface } }} />
                 <Stack.Screen name="device-action/[id]" options={{ presentation: 'formSheet', sheetAllowedDetents: 'fitToContents', sheetGrabberVisible: true, headerShown: false, gestureEnabled: true, contentStyle: { backgroundColor: c.surface } }} />
                 <Stack.Screen name="select-text" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.6, 1], sheetGrabberVisible: true, title: 'Select text', contentStyle: { backgroundColor: c.surface }, headerStyle: { backgroundColor: c.surface } }} />
-                <Stack.Screen name="memory/edit" options={{ presentation: 'formSheet', sheetAllowedDetents: [0.7, 1], sheetGrabberVisible: true, title: 'Memory', contentStyle: { backgroundColor: c.surface }, headerStyle: { backgroundColor: c.surface } }} />
+                <Stack.Screen name="memory/edit" options={{ presentation: 'modal', title: 'Memory', contentStyle: { backgroundColor: c.surface }, headerStyle: { backgroundColor: c.surface } }} />
                 <Stack.Screen name="image/[id]" options={{ presentation: 'fullScreenModal', headerShown: false, animation: 'fade', contentStyle: { backgroundColor: '#000000' } }} />
                 <Stack.Screen name="artifact/[id]" options={{ presentation: 'modal', title: 'Artifact' }} />
                 <Stack.Screen name="device-result" options={{ headerShown: false, animation: 'none' }} />
@@ -87,7 +89,6 @@ export default function RootLayout() {
                 <Stack.Screen name="settings/connectors" />
                 <Stack.Screen name="settings/import" />
                 <Stack.Screen name="settings/index" />
-                <Stack.Screen name="settings/routing" />
                 <Stack.Screen name="settings/tools" />
                 <Stack.Screen name="settings/usage" />
                 <Stack.Screen name="style" />

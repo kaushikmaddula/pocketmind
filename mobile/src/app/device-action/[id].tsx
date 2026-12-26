@@ -1,6 +1,6 @@
 import type { DeviceAction } from '@shared/protocol'
 import * as Haptics from 'expo-haptics'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,6 +20,13 @@ import { alpha, radius, useTheme } from '@/theme'
 /** Confirm sheet: exactly what the phone will do, then run it natively and report back to the Brain. */
 export default function DeviceActionSheet() {
   const { c } = useTheme()
+  const navigation = useNavigation()
+  const close = () => {
+    // A notification can open this screen directly. Never dismiss a different screen after an async action.
+    if (!navigation.isFocused()) return
+    if (router.canGoBack()) router.back()
+    else router.replace('/')
+  }
   const insets = useSafeAreaInsets()
   const { id } = useLocalSearchParams<{ id: string }>()
   const known = useDeviceActions((s) => (id ? s.byId[id] : undefined))
@@ -53,7 +60,7 @@ export default function DeviceActionSheet() {
           <>
             <AppText variant="heading">This request is gone</AppText>
             <AppText color="muted">It may have been handled on another device.</AppText>
-            <Button label="Close" variant="secondary" onPress={() => router.back()} />
+            <Button label="Close" variant="secondary" onPress={close} />
           </>
         ) : (
           <LoadingState />
@@ -74,10 +81,10 @@ export default function DeviceActionSheet() {
         void Haptics.notificationAsync(result.status === 'done' ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error)
         toast(result.detail ?? (result.status === 'done' ? 'Done' : 'Not done'), result.status === 'failed' ? 'error' : 'success')
       }
-      router.back()
+      close()
     } catch (err) {
       toast(`Done on this iPhone, but the Brain wasn't told: ${errorCopy(err)}`, 'error')
-      router.back()
+      close()
     } finally {
       setBusy(null)
     }
@@ -87,7 +94,7 @@ export default function DeviceActionSheet() {
     setBusy('dismiss')
     await report(action.id, { status: 'dismissed', detail: 'Dismissed by the owner' }).catch(() => {})
     setBusy(null)
-    router.back()
+    close()
   }
 
   return (
@@ -139,7 +146,7 @@ export default function DeviceActionSheet() {
       ) : (
         <View style={{ gap: 10 }}>
           <AppText color="muted">{action.status === 'done' ? 'Already done.' : action.status === 'failed' ? 'This one failed.' : 'This was dismissed.'}</AppText>
-          <Button label="Close" variant="secondary" onPress={() => router.back()} />
+          <Button label="Close" variant="secondary" onPress={close} />
         </View>
       )}
     </ScrollView>

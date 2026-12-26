@@ -7,8 +7,8 @@ import type { Approval, Conversation, SearchHit, Task } from '@shared/protocol'
 import { useQuery } from '@tanstack/react-query'
 import { router, usePathname } from 'expo-router'
 import { DrawerActions } from 'expo-router/react-navigation'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, SectionList, TextInput, View } from 'react-native'
+import { type ComponentRef, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Keyboard, Pressable, SectionList, TextInput, View } from 'react-native'
 import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { errorCopy } from '@/api/errors'
@@ -21,6 +21,7 @@ import { useChatRuntime } from '@/features/chat/runtime'
 import { getClient, useConnection } from '@/state/connection'
 import { useOnline } from '@/state/network'
 import { alpha, radius, useTheme } from '@/theme'
+import { searchChats } from './search'
 import { groupConversations } from './grouping'
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -78,6 +79,8 @@ const ConversationRow = memo(function ConversationRow({ conversation, active, sn
   return (
     <Swipeable
       ref={ref}
+      containerStyle={{ marginHorizontal: 8, borderRadius: radius.md, overflow: 'hidden' }}
+      childrenContainerStyle={{ backgroundColor: c.surface }}
       friction={2}
       rightThreshold={40}
       overshootRight={false}
@@ -106,7 +109,7 @@ const ConversationRow = memo(function ConversationRow({ conversation, active, sn
         }}
         onPress={onOpen}
         onLongPress={onMenu}
-        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, marginHorizontal: 8, backgroundColor: active ? c.surface2 : pressed ? alpha(c.text, 0.06) : c.surface, flexDirection: 'row', alignItems: 'center', gap: 8 })}
+        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: radius.md, backgroundColor: active ? c.surface2 : pressed ? alpha(c.text, 0.06) : c.surface, flexDirection: 'row', alignItems: 'center', gap: 8 })}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
           <AppText numberOfLines={1} style={{ fontSize: 15 }}>
@@ -131,20 +134,29 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
   const pathname = usePathname()
   const online = useOnline()
   const [query, setQuery] = useState('')
-  const q = useDebounced(query.trim(), 250)
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const [expanded, setExpanded] = useState(false)
+  const q = query.trim()
+  const lookup = useDebounced(q, 250)
   const { data: conversations, fromCache, query: listQuery } = useConversations()
   const live = useChatRuntime((s) => s.live)
   const patch = usePatchConversation()
   const remove = useDeleteConversation()
   const activeId = pathname.startsWith('/c/') ? pathname.slice(3) : undefined
 
-  const search = useQuery({ queryKey: queryKeys.search(q), queryFn: async () => (await getClient().search(q)).hits, enabled: q.length >= 2 && online })
+  const search = useQuery({ queryKey: queryKeys.search(lookup), queryFn: async () => (await getClient().search(lookup)).hits, enabled: q === lookup && q.length >= 2 && online, retry: 1 })
+  const searching = q.length >= 2 && online && (lookup !== q || search.isFetching)
   const tasks = useQuery({ queryKey: queryKeys.tasks, queryFn: async () => (await getClient().tasks()).tasks, refetchInterval: 30_000 })
   const approvals = useQuery({ queryKey: queryKeys.approvals, queryFn: async () => (await getClient().approvals()).approvals, refetchInterval: 30_000 })
   const running = (tasks.data ?? []).filter((t: Task) => t.status === 'running' || t.status === 'queued' || t.status === 'waiting').length
   const pending = (approvals.data ?? []).filter((a: Approval) => a.status === 'pending').length
 
-  const close = () => navigation.dispatch(DrawerActions.closeDrawer())
+  const close = () => {
+    Keyboard.dismiss()
+    input.current?.clear()
+    setQuery('')
+    navigation.dispatch(DrawerActions.closeDrawer())
+  }
   const go = (href: Parameters<typeof router.push>[0]) => {
     close()
     router.push(href)
@@ -155,21 +167,17 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
   }
 
   // local (offline, not-yet-sent) chats show at the top too
-  const localChats: Conversation[] = Object.values(live)
-    .filter((e) => e.key.startsWith('local-'))
-    .map((e) => ({ id: e.key, incognito: e.request.options?.incognito, title: e.request.options?.incognito ? 'Memory off' : e.request.text.slice(0, 40) || 'New chat', createdAt: e.turn.startedAt, updatedAt: e.turn.startedAt }))
-
   const sections = useMemo(() => {
+    const localChats: Conversation[] = Object.values(live)
+      .filter((e) => e.key.startsWith('local-'))
+      .map((e) => ({ id: e.key, incognito: e.request.options?.incognito, title: e.request.options?.incognito ? 'Memory off' : e.request.text.slice(0, 40) || 'New chat', createdAt: e.turn.startedAt, updatedAt: e.turn.startedAt }))
     const all = [...localChats, ...(conversations ?? [])]
     if (q) {
-      const lower = q.toLowerCase()
-      const hits = new Map<string, SearchHit>((search.data ?? []).map((h) => [h.conversationId, h]))
-      const matched = all.filter((cv) => cv.title.toLowerCase().includes(lower) || hits.has(cv.id))
-      return matched.length ? [{ key: 'results', label: search.isFetching ? 'Searching…' : 'Results', data: matched, snippets: hits }] : []
+      const found = searchChats(all, q, q === lookup && q.length >= 2 && online ? search.data ?? [] : [])
+      return found.data.length ? [{ key: 'results', label: searching ? 'Searching…' : 'Results', ...found }] : []
     }
     return groupConversations(all).map((g) => ({ key: g.key, label: g.label, data: g.items, snippets: new Map<string, SearchHit>() }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversations, q, search.data, search.isFetching, localChats.length])
+  }, [conversations, live, q, lookup, online, search.data, searching])
 
   const menuFor = (cv: Conversation) =>
     showMenu(
@@ -193,9 +201,12 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
     <View style={{ flex: 1, backgroundColor: c.surface, paddingTop: insets.top + 8 }}>
       <View style={{ paddingHorizontal: 12, paddingBottom: 8 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: 44, paddingHorizontal: 12, borderRadius: radius.md, backgroundColor: c.surface2 }}>
-          <Icon name="magnifyingglass" size={16} color={c.muted} />
+          <Pressable accessible={false} hitSlop={{ left: 12, right: 6 }} onPress={() => input.current?.focus()} style={{ height: 44, minWidth: 24, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name="magnifyingglass" size={18} color={c.muted} />
+          </Pressable>
           <TextInput
-            value={query}
+            ref={input}
+            defaultValue=""
             onChangeText={setQuery}
             placeholder="Search chats"
             placeholderTextColor={c.muted}
@@ -203,10 +214,10 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
             returnKeyType="search"
             autoCorrect={false}
             selectionColor={c.accent}
-            style={{ flex: 1, color: c.text, fontSize: 16 }}
+            style={{ flex: 1, height: 44, color: c.text, fontSize: 16 }}
           />
           {query ? (
-            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => setQuery('')}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" hitSlop={10} onPress={() => { input.current?.clear(); setQuery(''); input.current?.focus() }}>
               <Icon name="xmark.circle.fill" size={16} color={c.muted} />
             </Pressable>
           ) : null}
@@ -214,24 +225,36 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
       </View>
       <SectionList
         sections={sections}
+        automaticallyAdjustKeyboardInsets
         keyExtractor={(item) => item.id}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{ paddingBottom: 12 }}
         ListHeaderComponent={
-          query ? undefined : (
+          q ? (
+            <View style={{ paddingHorizontal: 16 }}>
+              {q.length >= 2 && (!online || (q === lookup && search.isError)) ? (
+                <AppText variant="caption" color="muted">Showing saved titles only. {!online ? 'You’re offline.' : 'Couldn’t search messages.'}</AppText>
+              ) : null}
+              {q === lookup && search.isError && online ? <NavRow label="Retry search" icon="arrow.clockwise" onPress={() => void search.refetch()} /> : null}
+            </View>
+          ) : (
             <View style={{ paddingHorizontal: 8, paddingBottom: 8 }}>
               <NavRow icon="square.and.pencil" label="New chat" onPress={() => openChat('new')} />
               {sourceSearch ? <NavRow icon="globe" label="Search with Exa" onPress={() => go('/sources')} /> : null}
-              <NavRow icon="tray" label="Tasks" badge={running} onPress={() => go('/tasks')} />
-              <NavRow icon="hand.raised" label="Approvals" badge={pending} onPress={() => go('/approvals')} />
               <NavRow icon="folder" label="Projects" onPress={() => go('/projects')} />
-              <NavRow icon="person.2" label="Assistants" onPress={() => go('/assistants')} />
               <NavRow icon="books.vertical" label="Library" onPress={() => go('/library')} />
               <NavRow icon="brain" label="Memory" onPress={() => go('/memory')} />
-              <NavRow icon="clock.arrow.circlepath" label="Schedules" onPress={() => go('/schedules')} />
-              <NavRow icon="sun.horizon" label="Briefing" onPress={() => go('/briefing')} />
+              {pending > 0 ? <NavRow icon="hand.raised" label="Approvals" badge={pending} onPress={() => go('/approvals')} /> : null}
+              <NavRow icon={expanded ? 'chevron.up' : 'chevron.down'} label={expanded ? 'Show less' : 'More tools'} badge={expanded ? 0 : running} onPress={() => setExpanded(!expanded)} />
+              {expanded ? <>
+                <NavRow icon="person.2" label="Assistants" onPress={() => go('/assistants')} />
+                <NavRow icon="tray" label="Tasks" badge={running} onPress={() => go('/tasks')} />
+                {!pending ? <NavRow icon="hand.raised" label="Approvals" onPress={() => go('/approvals')} /> : null}
+                <NavRow icon="clock.arrow.circlepath" label="Schedules" onPress={() => go('/schedules')} />
+                <NavRow icon="sun.horizon" label="Briefing" onPress={() => go('/briefing')} />
+              </> : null}
               {fromCache && !online ? (
                 <AppText variant="small" color="muted" style={{ paddingHorizontal: 12, paddingTop: 6 }}>
                   Offline — showing saved chats
@@ -259,7 +282,7 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
           />
         )}
         ListEmptyComponent={
-          conversations === undefined && listQuery.isLoading ? (
+          searching || (conversations === undefined && listQuery.isLoading) ? (
             <ActivityIndicator style={{ marginTop: 32 }} color={c.muted} />
           ) : listQuery.error && !conversations ? (
             <View style={{ padding: 24, gap: 8, alignItems: 'center' }}>
@@ -275,7 +298,7 @@ export function HistoryDrawer({ navigation }: { navigation: { dispatch(action: u
               <Icon name="magnifyingglass" size={22} color={c.muted} />
               <AppText weight="600">No matches</AppText>
               <AppText variant="caption" color="muted" center>
-                No chats mention “{q}”.
+                {q.length < 2 || !online || search.isError ? 'No saved titles match.' : `No chats mention “${q}”.`}
               </AppText>
             </View>
           ) : (

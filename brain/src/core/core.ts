@@ -125,6 +125,7 @@ export class BrainCore {
       kv: (ns) => this.kv(ns),
       files: this.files,
       models: chargingClient(this.baseModels, this.routeLedger),
+      reserveCost: (usd) => this.routeLedger.reserve(usd),
       chargeUsage: (feature, model, usage) => this.routeLedger.charge(feature, model, usage),
       settings: () => this.settings(),
       updateSettings: (patch) => this.updateSettings(patch),
@@ -235,6 +236,7 @@ export class BrainCore {
         if (updated && updated.status !== 'pending') emit({ type: 'device_action', action: updated })
         return result
       },
+      reserveCost: (usd) => state.ledger.reserve(usd),
       chargeUsage: (feature, model, usage) => state.ledger.charge(feature, model, usage),
       notify: (title, body, data) => core.notify(title, body, data),
       now: () => new Date(),

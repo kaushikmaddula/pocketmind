@@ -1,3 +1,4 @@
+import { AppText } from '@/components/text'
 import type { Assistant, Effort } from '@shared/protocol'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
@@ -6,9 +7,9 @@ import { View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import type { AssistantInput } from '@/api/client'
 import { errorCopy } from '@/api/errors'
-import { queryKeys, useAssistants, useModels } from '@/api/queries'
+import { queryKeys, useAssistants } from '@/api/queries'
 import { Button } from '@/components/button'
-import { ListGroup, ListRow, SwitchRow } from '@/components/list'
+import { ListGroup, SwitchRow } from '@/components/list'
 import { confirm } from '@/components/menu'
 import { Segmented } from '@/components/segmented'
 import { Banner, ErrorState, LoadingState } from '@/components/states'
@@ -16,15 +17,15 @@ import { TextField } from '@/components/text-field'
 import { toast } from '@/components/toast'
 import { groupedTools } from '@/features/assistants/tools'
 import { EFFORT_LABELS } from '@/features/chat/composer-store'
-import { openModelPicker, shortModelName } from '@/features/models/picker-bridge'
+import { FLASH_MODEL, FLASH_LABEL } from '@/features/models/flash'
 import { getClient } from '@/state/connection'
 import { useTheme } from '@/theme'
 
-const BLANK: AssistantInput = { name: '', emoji: '🤖', description: '', instructions: '', model: 'auto', effort: 'auto', tools: [], memory: true }
+const BLANK: AssistantInput = { name: '', emoji: '🤖', description: '', instructions: '', model: FLASH_MODEL, effort: 'auto', tools: [], memory: true }
 
 function toInput(a: Assistant): AssistantInput {
   const { id: _id, createdAt: _c, updatedAt: _u, builtIn: _b, ...rest } = a
-  return { ...BLANK, ...rest }
+  return { ...BLANK, ...rest, model: FLASH_MODEL }
 }
 
 /** Create or edit an assistant: emoji, name, instructions, model, effort, tools, memory. */
@@ -34,7 +35,6 @@ export default function AssistantEditor() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const isNew = id === 'new'
   const assistants = useAssistants()
-  const models = useModels()
   const connectors = useQuery({ queryKey: queryKeys.connectors, queryFn: async () => (await getClient().connectors()).connectors })
   const existing = assistants.data?.find((a) => a.id === id)
   const [draftState, setDraft] = useState<AssistantInput | null>(isNew ? BLANK : null)
@@ -42,7 +42,6 @@ export default function AssistantEditor() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
 
-  const names = new Map((models.data ?? []).map((m) => [m.id, m.name]))
   const set = (patch: Partial<AssistantInput>) => draft && setDraft({ ...draft, ...patch })
   const connectorTools = (connectors.data ?? []).filter((x) => x.status === 'connected').flatMap((x) => x.tools)
 
@@ -84,14 +83,7 @@ export default function AssistantEditor() {
       </View>
       <TextField label="What it's for (optional)" value={draft.description ?? ''} onChangeText={(v) => set({ description: v })} placeholder="Finds sources and writes a cited summary" />
       <TextField label="Instructions" value={draft.instructions} onChangeText={(v) => set({ instructions: v })} lines={6} placeholder="How it should work and answer" hint="Added on top of your profile and style card." />
-      <ListGroup title="Model">
-        <ListRow
-          icon="cpu"
-          label="Model"
-          detail={shortModelName(draft.model, names)}
-          onPress={() => openModelPicker({ title: 'Assistant model', selected: [draft.model], allowAuto: true, onPick: ([m]) => set({ model: m ?? 'auto' }) })}
-        />
-      </ListGroup>
+      <AppText variant="label" color="muted">Response effort · {FLASH_LABEL}</AppText>
       <View style={{ gap: 8 }}>
         <Segmented
           label="Effort"
@@ -100,7 +92,7 @@ export default function AssistantEditor() {
           options={(['auto', 'quick', 'balanced', 'deep'] as Effort[]).map((e) => ({ value: e, label: EFFORT_LABELS[e] }))}
         />
       </View>
-      <ListGroup footer="Memory on: it uses and learns from what PocketMind knows about you.">
+      <ListGroup footer="Use saved notes and learn preferences in this assistant’s chats.">
         <SwitchRow label="Use memory" value={draft.memory} onValueChange={(v) => set({ memory: v })} icon="brain" />
       </ListGroup>
       {groupedTools(connectorTools).map(({ group, tools }) => (

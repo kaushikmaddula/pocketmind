@@ -3,6 +3,7 @@
  * Core imports conversations + messages (with attachments and generated images); modules import the rest
  * (memories, assistants…) through `onImport`. Re-importing the same file is a no-op for rows that already exist.
  */
+import { GENERATION_MODEL } from './generation'
 import type { Attachment, Citation, ImportResult, Message, Usage } from '../../../shared/protocol'
 import type { BrainModule, Db, Files, RouteContext } from '../contracts'
 import { saveAttachment } from './attachments'
@@ -100,7 +101,7 @@ export async function importWebBackup(ctx: RouteContext, modules: BrainModule[],
       c.pinned ? 1 : 0,
       c.memoryEnabled === false ? 1 : 0,
       s(c.systemPrompt) ?? null,
-      modelFromKey(c.modelKey) ?? null,
+      c.modelKey ? GENERATION_MODEL : null,
       summary ? (s(summary.text) ?? null) : null,
       summary ? (s(summary.upToMessageId) ?? null) : null,
     )

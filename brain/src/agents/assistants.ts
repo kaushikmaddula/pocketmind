@@ -1,4 +1,5 @@
 /** Assistants (personas with tools) and projects: storage, built-in seeding, CRUD routes, v1 import. */
+import { GENERATION_MODEL } from '../core/generation'
 import type { Assistant, Effort, ImportResult, Project } from '../../../shared/protocol'
 import type { Db, Route, RouteContext, SqlValue } from '../contracts'
 import { newId } from '../core/api'
@@ -41,7 +42,7 @@ function rowToAssistant(r: Row): Assistant {
     emoji: String(r.emoji),
     description: r.description == null ? undefined : String(r.description),
     instructions: String(r.instructions),
-    model: String(r.model ?? 'auto'),
+    model: GENERATION_MODEL,
     effort: r.effort == null ? undefined : (String(r.effort) as Effort),
     tools: parseList(r.tools),
     memory: Number(r.memory) === 1,
@@ -86,7 +87,7 @@ let seededFor: Db | undefined
 
 /**
  * Inserts missing built-ins and refreshes their content when the definitions change (matched by id).
- * Owner choices on a built-in (model, effort, memory) survive. Retired built-ins are removed.
+ * Owner choices on a built-in (effort, memory) survive. Retired built-ins are removed.
  */
 export function ensureBuiltIns(db: Db, now = Date.now()): void {
   if (seededFor === db) return
@@ -98,12 +99,13 @@ export function ensureBuiltIns(db: Db, now = Date.now()): void {
       if (!row) {
         db.run(
           `INSERT INTO assistants (id, name, emoji, description, instructions, model, effort, tools, memory, built_in, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'auto', ?, ?, ?, 1, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
           def.id,
           def.name,
           def.emoji,
           def.description ?? null,
           def.instructions,
+          GENERATION_MODEL,
           def.effort ?? null,
           JSON.stringify(def.tools),
           def.memory ? 1 : 0,
@@ -173,7 +175,7 @@ export function createAssistant(db: Db, body: Record<string, unknown>, now: numb
     f.emoji ?? '🤖',
     f.description ?? null,
     f.instructions ?? '',
-    f.model ?? 'auto',
+    GENERATION_MODEL,
     f.effort ?? null,
     JSON.stringify(f.tools ?? []),
     f.memory === false ? 0 : 1,
@@ -188,7 +190,7 @@ export function patchAssistant(db: Db, id: string, body: Record<string, unknown>
   if (!current) throw notFound('Assistant')
   const f = readAssistantFields(body, false)
   if (current.builtIn && (f.name !== undefined || f.emoji !== undefined || f.instructions !== undefined || f.description !== undefined)) {
-    throw badRequest('Built-in assistants keep their name and instructions. Change model, effort, tools or memory, or create your own.')
+    throw badRequest('Built-in assistants keep their name and instructions. Change effort, tools or memory, or create your own.')
   }
   const sets: string[] = []
   const vals: SqlValue[] = []
@@ -200,7 +202,7 @@ export function patchAssistant(db: Db, id: string, body: Record<string, unknown>
   if (f.emoji !== undefined) set('emoji', f.emoji)
   if (f.description !== undefined) set('description', f.description)
   if (f.instructions !== undefined) set('instructions', f.instructions)
-  if (f.model !== undefined) set('model', f.model)
+  if (f.model !== undefined) set('model', GENERATION_MODEL)
   if (f.effort !== undefined) set('effort', f.effort)
   if (f.tools !== undefined) set('tools', JSON.stringify(f.tools))
   if (f.memory !== undefined) set('memory', f.memory ? 1 : 0)
@@ -226,21 +228,6 @@ interface V1Assistant {
   updatedAt?: unknown
 }
 
-/** v1 model keys are "provider:modelId"; the Brain speaks OpenRouter ids. */
-export function v1ModelToOpenRouter(modelKey: unknown): string {
-  if (typeof modelKey !== 'string' || !modelKey.includes(':')) return 'auto'
-  const i = modelKey.indexOf(':')
-  const provider = modelKey.slice(0, i)
-  const id = modelKey.slice(i + 1)
-  if (!id) return 'auto'
-  if (provider === 'openrouter') return id
-  if (provider === 'openai') return `openai/${id}`
-  if (provider === 'xai') return `x-ai/${id}`
-  if (provider === 'anthropic') return `anthropic/${id}`
-  if (provider === 'google') return `google/${id}`
-  return 'auto'
-}
-
 /** Imports the owner's own v1 assistants (built-ins ship with the Brain). Re-importing updates by id. */
 export function importV1Assistants(db: Db, backup: unknown, now: number): number {
   const list = (backup as { assistants?: unknown } | null)?.assistants
@@ -264,7 +251,7 @@ export function importV1Assistants(db: Db, backup: unknown, now: number): number
         raw.name.slice(0, 80),
         typeof raw.emoji === 'string' && raw.emoji ? raw.emoji.slice(0, 16) : '🤖',
         raw.instructions.slice(0, 20_000),
-        v1ModelToOpenRouter(raw.modelKey),
+        GENERATION_MODEL,
         JSON.stringify(tools),
         raw.memoryEnabled === false ? 0 : 1,
         created,

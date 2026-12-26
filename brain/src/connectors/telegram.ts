@@ -125,12 +125,13 @@ export async function telegramTurn(rc: RouteContext, text: string): Promise<stri
   const user = appendMessage(rc.db, { conversationId: conv.id, role: 'user', text, status: 'complete' })
   const history = listMessages(rc.db, conv.id, { limit: 30 })
   const harness = await harnessHooks()
+  ctx.webOff = ctx.settings().webSearchDefault === 'off'
   const input = {
     conversationId: conv.id,
     history,
     userText: text,
     attachments: [],
-    options: { model: 'auto', effort: 'auto' as const, webSearch: 'auto' as const, verify: false },
+    options: { model: 'auto', effort: 'auto' as const, webSearch: ctx.webOff ? 'off' as const : 'on' as const, verify: false },
     instructions: 'The owner is chatting from Telegram: answer in plain text (no tables), short paragraphs.',
   }
   const plan = await harness.planTurn(input, ctx)
@@ -154,6 +155,8 @@ export async function telegramTurn(rc: RouteContext, text: string): Promise<stri
       maxTokens: plan.maxTokens,
       temperature: plan.temperature,
       plugins: plan.plugins,
+      onlineQuery: text,
+      webOff: ctx.webOff,
       feature: 'telegram',
       streamToOwner: true,
     })

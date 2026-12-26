@@ -9,6 +9,7 @@ import { Linking, ScrollView, Text, View, type TextStyle } from 'react-native'
 import * as WebBrowser from 'expo-web-browser'
 import { Icon } from '@/components/icon'
 import { alpha, radius, useTheme, type Palette } from '@/theme'
+import { highlightColors, highlightTone } from './highlights'
 import { CodeBlock } from './code-block'
 import MathView from './math-view'
 import { parseMarkdown, tokensText, type MathToken } from './parse'
@@ -26,6 +27,7 @@ export interface MarkdownProps {
 interface Ctx {
   c: Palette
   base: TextStyle
+  highlight?: (typeof highlightColors)[keyof typeof highlightColors]
   size: 'md' | 'sm'
 }
 
@@ -52,12 +54,15 @@ function inline(tokens: Token[] | undefined, ctx: Ctx, keyPrefix = 'i'): ReactNo
       }
       case 'escape':
         return (t as Tokens.Escape).text
-      case 'strong':
+      case 'strong': {
+        const tone = ctx.highlight && highlightTone((t as Tokens.Strong).text)
+        const tint = tone && ctx.highlight?.[tone]
         return (
-          <Text key={key} style={{ fontWeight: '600' }}>
+          <Text key={key} style={{ fontWeight: '700', ...(tint ? { color: tint } : {}) }}>
             {inline((t as Tokens.Strong).tokens, ctx, key)}
           </Text>
         )
+      }
       case 'em':
         return (
           <Text key={key} style={{ fontStyle: 'italic' }}>
@@ -82,7 +87,7 @@ function inline(tokens: Token[] | undefined, ctx: Ctx, keyPrefix = 'i'): ReactNo
         const l = t as Tokens.Link
         return (
           <Text key={key} accessibilityRole="link" onPress={() => openLink(l.href)} style={{ color: c.accent, textDecorationLine: 'underline' }}>
-            {inline(l.tokens, ctx, key)}
+            {inline(l.tokens, { ...ctx, highlight: undefined }, key)}
           </Text>
         )
       }
@@ -171,12 +176,12 @@ function TableBlock({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
       }}
     >
       <Text style={[cellText, header ? { fontWeight: '600' } : null, { textAlign: content.align ?? 'left' }]} maxFontSizeMultiplier={2}>
-        {inline(content.tokens, { ...ctx, base: cellText }, `t${rowIndex}-${col}`)}
+        {inline(content.tokens, { ...ctx, highlight: undefined, base: cellText }, `t${rowIndex}-${col}`)}
       </Text>
     </View>
   )
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ borderWidth: 1, borderColor: c.border, borderRadius: radius.md, borderCurve: 'continuous' }}>
+    <ScrollView horizontal showsHorizontalScrollIndicator style={{ borderWidth: 1, borderColor: c.border, borderRadius: radius.md, borderCurve: 'continuous' }}>
       <View accessibilityRole="grid">
         <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: c.border }}>{table.header.map((h, i) => cell(h, i, true, -1))}</View>
         {table.rows.map((row, r) => (
@@ -189,7 +194,7 @@ function TableBlock({ table, ctx }: { table: Tokens.Table; ctx: Ctx }) {
   )
 }
 
-const HEADING_SIZES = [24, 20.8, 18, 16, 16, 16]
+const HEADING_SIZES = [23, 20, 18, 17, 17, 17]
 
 const Block = memo(
   function Block({ token, ctx, depth = 0 }: { token: Token; ctx: Ctx; depth?: number }): ReactNode {
@@ -239,7 +244,7 @@ const Block = memo(
         return token.raw ? <Paragraph tokens={[{ type: 'text', raw: token.raw, text: token.raw }]} ctx={ctx} /> : null
     }
   },
-  (a, b) => a.token.raw === b.token.raw && a.ctx.c === b.ctx.c && a.ctx.base.color === b.ctx.base.color && a.ctx.size === b.ctx.size && a.depth === b.depth,
+  (a, b) => a.token.raw === b.token.raw && a.ctx.c === b.ctx.c && a.ctx.base.color === b.ctx.base.color && a.ctx.size === b.ctx.size && a.ctx.highlight === b.ctx.highlight && a.depth === b.depth,
 )
 
 /** Space above a block, following v1's rhythm (headings breathe, text right after a heading sits close). */
@@ -253,13 +258,16 @@ function gapBefore(prev: Token | undefined, cur: Token, size: 'md' | 'sm'): numb
 }
 
 export const Markdown = memo(function Markdown({ text, streaming, size = 'md', color }: MarkdownProps) {
-  const { c } = useTheme()
+  const { c, dark } = useTheme()
   const tokens = useMemo(() => parseMarkdown(text, streaming).filter((t) => t.type !== 'space' && t.type !== 'def'), [text, streaming])
   const base: TextStyle = useMemo(
     () => (size === 'sm' ? { fontSize: 14, lineHeight: 21.7, color: color ?? c.text } : { fontSize: 16, lineHeight: 27, color: color ?? c.text }),
     [size, color, c.text],
   )
-  const ctx = useMemo<Ctx>(() => ({ c, base, size }), [c, base, size])
+  const ctx = useMemo<Ctx>(() => ({
+    c, base, size,
+    highlight: size === 'md' && !color ? highlightColors[dark ? 'dark' : 'light'] : undefined,
+  }), [c, base, size, color, dark])
   return (
     <View style={{ minWidth: 0 }}>
       {tokens.map((t, i) => (

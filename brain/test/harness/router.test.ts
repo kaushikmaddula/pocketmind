@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { describe, expect, it } from 'vitest'
 import type { TurnInput } from '../../src/contracts'
 import { classify, heuristicClassify, isTrivial, mapRoute, parseClassification, trivialRoute, type Classification } from '../../src/harness/router'
@@ -106,12 +107,13 @@ describe('mapRoute', () => {
     expect(r.tools).toEqual([])
     expect(r.reasoning).toBeUndefined()
   })
-  it('honours explicit model, effort and verify', () => {
+  it('ignores a legacy model and honours explicit effort and verify', () => {
     const r = mapRoute(input('hello world program', { model: 'x-ai/grok-4.7', effort: 'deep', verify: true }), cls({ taskType: 'coding', complexity: 'low' }), env())
-    expect(r.model).toBe('x-ai/grok-4.7')
+    expect(r.model).toBe(GENERATION_MODEL)
+    expect(r.fallbacks).toEqual([])
     expect(r.effort).toBe('deep')
     expect(r.verify).toBe(true)
-    expect(r.reason).toContain('your model choice')
+    expect(r.reason).not.toContain('your model choice')
   })
   it('adds web tools for fresh facts, and never when web search is off', () => {
     const fresh = cls({ taskType: 'research', freshFacts: true, tools: ['web'] })
@@ -126,9 +128,8 @@ describe('mapRoute', () => {
     expect(r.notes.join(' ')).toContain('Exa search is unavailable')
   })
   it('forces research mode explicitly and respects the web-off override even for subagents', () => {
-    const forced = mapRoute(input('Compare these', { research: true, effort: 'quick', council: ['m1', 'm2'] }), cls({ taskType: 'chat' }), env())
+    const forced = mapRoute(input('Compare these', { research: true, effort: 'quick' }), cls({ taskType: 'chat' }), env())
     expect(forced).toMatchObject({ delegate: 'research', effort: 'deep', taskType: 'research' })
-    expect(forced.council).toBeUndefined()
     expect(forced.tools).toContain('web_search')
     const off = mapRoute(input('Do deep research', { research: true, webSearch: 'off' }), cls({ deepResearch: true, complexity: 'high', tools: ['agents', 'web'] }), env())
     expect(off.delegate).toBeUndefined()
@@ -159,10 +160,11 @@ describe('mapRoute', () => {
     expect(mapRoute(input('write a poem'), cls({ taskType: 'writing' }), env()).verify).toBe(false)
     expect(mapRoute(input('emi?', { effort: 'quick' }), cls({ taskType: 'math', highStakes: true }), env()).verify).toBe(false)
   })
-  it('delegates council and deep research', () => {
-    const council = mapRoute(input('q', { council: ['a/x', 'b/y'] }), cls({}), env())
-    expect(council.delegate).toBe('council')
-    expect(council.council).toEqual(['a/x', 'b/y'])
+  it('explains unavailable image generation, rejects Council and delegates deep research', () => {
+    const image = mapRoute(input('draw a poster'), cls({ taskType: 'image', tools: ['image'] }), env())
+    expect(image.tools).not.toContain('generate_image')
+    expect(image.notes.join(' ')).toContain('Image generation and editing are unavailable')
+    expect(() => mapRoute(input('q', { council: ['a/x', 'b/y'] }), cls({}), env())).toThrow(/Council/)
     expect(mapRoute(input('deep research on X'), cls({ deepResearch: true, complexity: 'high' }), env()).delegate).toBe('research')
     expect(mapRoute(input('deep research on X', { effort: 'quick' }), cls({ deepResearch: true }), env()).delegate).toBeUndefined()
   })
@@ -187,7 +189,7 @@ describe('classify', () => {
     expect(source).toBe('model')
     expect(classification.tools).toContain('device')
     const call = ctx.models.calls.find((c) => c.req.feature === 'router')!
-    expect(call.req.model).toBe('openai/gpt-6-luna')
+    expect(call.req.model).toBe(GENERATION_MODEL)
     expect(call.req.responseSchema?.name).toBe('route')
   })
   it('falls back to heuristics when the router call fails', async () => {

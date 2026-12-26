@@ -27,11 +27,16 @@ import { radius, useTheme } from '@/theme'
 
 /** One task: its prompt, a live step trace while it runs, then the report with sources. */
 export default function TaskScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  return <TaskDetail key={id} id={id} />
+}
+
+function TaskDetail({ id }: { id: string }) {
   const { c } = useTheme()
   const qc = useQueryClient()
-  const { id } = useLocalSearchParams<{ id: string }>()
   const task = useQuery({ queryKey: queryKeys.task(id), queryFn: async () => (await getClient().task(id)).task })
   const [turn, setTurn] = useState<Turn | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [streamError, setStreamError] = useState<string>()
   const [cancelling, setCancelling] = useState(false)
   const seq = useRef(0)
@@ -53,19 +58,23 @@ export default function TaskScreen() {
     const follow = async () => {
       controller?.abort()
       controller = new AbortController()
+      const { signal } = controller
+      let finished = false
+      setStreamError(undefined)
       try {
-        for await (const e of getClient().taskEvents(id, seq.current, controller.signal)) {
-          if (stopped) return
+        for await (const e of getClient().taskEvents(id, seq.current, signal)) {
+          if (stopped || signal.aborted) return
+          if (e.event.type === 'done' || e.event.type === 'error') finished = true
           seq.current = Math.max(seq.current, e.seq)
           setTurn((t) => applyStreamEvent(t ?? newTurn(id, `${id}-live`), e))
           if (e.event.type === 'device_action') useDeviceActions.getState().receive([e.event.action])
         }
-        setStreamError(undefined)
+        if (!finished && !stopped && !signal.aborted) setStreamError('The connection closed early.')
       } catch (err) {
         const be = toBrainError(err)
-        if (be.code !== 'aborted' && !stopped) setStreamError(errorCopy(be))
+        if (be.code !== 'aborted' && !stopped && !signal.aborted) setStreamError(errorCopy(be))
       } finally {
-        if (!stopped) {
+        if (!stopped && !signal.aborted) {
           void qc.invalidateQueries({ queryKey: queryKeys.task(id) })
           void qc.invalidateQueries({ queryKey: queryKeys.tasks })
         }
@@ -78,14 +87,14 @@ export default function TaskScreen() {
       controller?.abort()
       sub.remove()
     }
-  }, [active, id, qc])
+  }, [active, id, qc, attempt])
 
   if (!task.data) {
     if (task.error) return <ErrorState error={task.error} onRetry={() => void task.refetch()} />
     return <LoadingState label="Loading task" />
   }
   const t: Task = task.data
-  const steps = turn?.message.steps?.length ? turn.message.steps : t.steps
+  const steps = active && turn?.message.steps?.length ? turn.message.steps : t.steps
   const result = t.result ?? (turn?.message.text || undefined)
   const citations = t.citations ?? turn?.message.citations ?? []
   const artifacts = t.artifacts ?? turn?.message.artifacts ?? []
@@ -123,7 +132,7 @@ export default function TaskScreen() {
         </AppText>
         <AppText selectable>{t.prompt}</AppText>
       </View>
-      {streamError && active ? <Banner icon="wifi.exclamationmark" text={`Live updates paused: ${streamError}`} actionLabel="Retry" onAction={() => void task.refetch()} /> : null}
+      {streamError && active ? <Banner icon="wifi.exclamationmark" text={`Live updates paused: ${streamError}`} actionLabel="Retry" onAction={() => setAttempt((n) => n + 1)} /> : null}
       {steps.length ? <StepsTrace steps={steps} running={active} /> : null}
       {turn?.approvals.map((a) => <ApprovalCard key={a.id} approval={a} />)}
       {t.status === 'error' ? <Banner tone="danger" icon="exclamationmark.triangle" text={t.error ?? 'The task failed.'} /> : null}

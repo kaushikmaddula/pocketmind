@@ -2,15 +2,31 @@ import { chatCapabilities, DEFAULT_OPTIONS, getDraft, setDraft, toChatOptions, u
 import { calendarDays, fraction } from '../usage'
 
 describe('chat preferences', () => {
-  it('honors the Brain search default unless the owner explicitly overrides it', () => {
-    expect(JSON.parse(JSON.stringify(toChatOptions(DEFAULT_OPTIONS)))).not.toHaveProperty('webSearch')
-    expect(toChatOptions({ ...DEFAULT_OPTIONS, webSearch: 'off' }).webSearch).toBe('off')
+  it('always sends DeepSeek Flash and defaults search to Exa, including on a legacy Auto setting', () => {
+    const expected = { model: 'deepseek/deepseek-v4.1-flash-1214', webSearch: 'on' }
+    expect(toChatOptions(DEFAULT_OPTIONS)).toMatchObject(expected)
+    expect(toChatOptions(DEFAULT_OPTIONS, 'auto')).toMatchObject(expected)
+    expect(toChatOptions(DEFAULT_OPTIONS, 'off').webSearch).toBe('off')
+    expect(toChatOptions({ ...DEFAULT_OPTIONS, webSearch: 'off' }, 'on').webSearch).toBe('off')
+    expect(toChatOptions({ ...DEFAULT_OPTIONS, webSearch: 'on' }, 'off').webSearch).toBe('on')
   })
 
-  it('uses explicit research, verification, and project options without retaining council models', () => {
-    const opts = { ...DEFAULT_OPTIONS, research: true, verify: true, council: ['a', 'b'], projectId: 'p' }
-    expect(toChatOptions(opts)).toMatchObject({ research: true, verify: true, effort: 'deep', webSearch: 'on', projectId: 'p', council: undefined })
-    expect(toChatOptions({ ...opts, research: false })).toMatchObject({ webSearch: 'off', council: ['a', 'b'] })
+  it('ignores stale model choices and restores the search opt-out on leaving research', () => {
+    const opts = { ...DEFAULT_OPTIONS, model: 'legacy', research: true, verify: true, council: ['a', 'b'], projectId: 'p' }
+    const turn = toChatOptions(opts, 'off')
+    expect(turn).toMatchObject({ model: 'deepseek/deepseek-v4.1-flash-1214', research: true, verify: true, effort: 'deep', webSearch: 'on', projectId: 'p' })
+    expect(turn).not.toHaveProperty('council')
+    expect(toChatOptions({ ...opts, research: false }, 'off')).toMatchObject({ webSearch: 'off' })
+  })
+
+  it('keeps follow-up drafts and the search opt-out when a local chat gets its server id', () => {
+    useComposer.getState().set('local-queued', { webSearch: 'off' })
+    setDraft('local-queued', 'One more thing')
+    useComposer.getState().move('local-queued', 'accepted')
+    expect(getDraft('local-queued')).toBe('')
+    expect(getDraft('accepted')).toBe('One more thing')
+    expect(toChatOptions(useComposer.getState().get('accepted')).webSearch).toBe('off')
+    setDraft('accepted', '')
   })
 
   it('clears drafts on opting out of memory and keeps subsequent drafts off disk', () => {
@@ -29,8 +45,8 @@ describe('chat preferences', () => {
   it('does not offer research on an older Brain or one with no Exa credential', () => {
     expect(chatCapabilities().research).toBe(false)
     const me = { version: '2', protocol: 1, timezone: 'UTC', features: ['langgraph', 'module:agents'] }
-    expect(chatCapabilities(me)).toMatchObject({ research: false, council: true, search: false })
-    expect(chatCapabilities({ ...me, features: [...me.features, 'research', 'project_memory'] })).toMatchObject({ research: true, council: true, projectMemory: true })
+    expect(chatCapabilities(me)).toMatchObject({ research: false, search: false })
+    expect(chatCapabilities({ ...me, features: [...me.features, 'research', 'project_memory'] })).toMatchObject({ research: true, projectMemory: true })
   })
 })
 

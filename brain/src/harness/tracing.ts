@@ -8,7 +8,7 @@ import type { RunContext } from '../contracts'
 export function tracePlan(ctx: RunContext, startedAt: number, dispatch: string, recall: string): void {
   if (ctx.incognito || ctx.memoryDisabled || !ctx.waitUntil || ctx.env.POCKETMIND_TRACE_METADATA !== 'true') return
   const key = ctx.env.POCKETMIND_LANGSMITH_KEY?.trim()
-  if (!key || !['chat', 'research', 'council'].includes(dispatch) ||
+  if (!key || !['chat', 'research'].includes(dispatch) ||
     !['matched', 'empty', 'skipped', 'unavailable'].includes(recall)) return
   const send = async () => {
     const response = await fetch('https://api.smith.langchain.com/runs', {

@@ -1,3 +1,5 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
+import { makePdf } from '../pdf'
 import { runDurableObjectAlarm } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { Approval, BrainEvent, BrainSettings, DeviceAction, Message } from '../../../shared/protocol'
@@ -42,15 +44,14 @@ describe('settings', () => {
     for (const k of ['chat', 'quick', 'coding', 'research', 'writing', 'analysis', 'vision', 'image', 'math', 'planning']) {
       expect(s.routing[k as keyof BrainSettings['routing']]).toMatch(/^[a-z0-9-]+\/[a-z0-9.:-]+$/)
     }
-    expect(s.helperModel).toBeTruthy()
-    expect(s.criticModel.split('/')[0]).not.toBe(s.routing.chat.split('/')[0])
+    expect(s).toMatchObject({ helperModel: GENERATION_MODEL, criticModel: GENERATION_MODEL, webSearchDefault: 'on' })
   })
 
   it('patches nested fields and validates input', async () => {
     const s = await apiJson<BrainSettings>('/v1/settings', { method: 'PATCH', json: { ownerName: 'Kaushik', routing: { quick: 'x/y' }, budget: { dailyUsd: 2 } } })
     expect(s.ownerName).toBe('Kaushik')
-    expect(s.routing.quick).toBe('x/y')
-    expect(s.routing.chat).toBe('anthropic/claude-sonnet-5.5')
+    expect(s.routing.quick).toBe(GENERATION_MODEL)
+    expect(s.routing.chat).toBe(GENERATION_MODEL)
     expect(s.budget).toEqual({ dailyUsd: 2, monthlyUsd: 60, perTaskUsd: 1.5 })
     expect((await api('/v1/settings', { method: 'PATCH', json: { timezone: 'Mars/Base' } })).status).toBe(400)
     expect((await api('/v1/settings', { method: 'PATCH', json: { briefing: { time: '7:30pm' } } })).status).toBe(400)
@@ -89,16 +90,16 @@ describe('storage', () => {
     expect((await api('/v1/attachments', { method: 'POST', body: new Uint8Array(20 * 1024 * 1024 + 1), headers: { 'Content-Type': 'text/plain' } })).status).toBe(413)
   })
 
-  it('sends attachments to the model as image / pdf / text parts', async () => {
+  it('sends images as images and inlines locally extracted PDF and CSV text', async () => {
     const img = await apiJson<{ id: string }>('/v1/attachments', { method: 'POST', body: new Uint8Array([1, 2, 3]), headers: { 'Content-Type': 'image/jpeg' } })
-    const pdf = await apiJson<{ id: string }>('/v1/attachments', { method: 'POST', body: new TextEncoder().encode('%PDF-1.4'), headers: { 'Content-Type': 'application/pdf', 'X-Filename': 'bill.pdf' } })
+    const pdf = await apiJson<{ id: string }>('/v1/attachments', { method: 'POST', body: makePdf(['Payment received in full']), headers: { 'Content-Type': 'application/pdf', 'X-Filename': 'bill.pdf' } })
     const txt = await apiJson<{ id: string }>('/v1/attachments', { method: 'POST', body: new TextEncoder().encode('a,b\n1,2'), headers: { 'Content-Type': 'text/csv', 'X-Filename': 'data.csv' } })
     fake = fakeOpenRouter({ chunks: textReply('got them') })
     await readEvents(await api('/v1/chat', { method: 'POST', json: { text: 'look', attachmentIds: [img.id, pdf.id, txt.id] } }))
     const content = fake.requests[0]!.messages.at(-1).content as { type: string; [k: string]: any }[]
     expect(content[0]).toEqual({ type: 'text', text: 'look' })
     expect(content[1]!.image_url.url).toBe('data:image/jpeg;base64,AQID')
-    expect(content[2]).toEqual({ type: 'file', file: { filename: 'bill.pdf', file_data: `data:application/pdf;base64,${btoa('%PDF-1.4')}` } })
+    expect(content[2]).toEqual({ type: 'text', text: expect.stringContaining('Payment received in full') })
     expect(content[3]!.text).toContain('a,b\n1,2')
   })
 
@@ -269,7 +270,7 @@ describe('import', () => {
     const res = await apiJson<{ conversations: number; messages: number }>('/v1/import/web-backup', { method: 'POST', json: backup })
     expect(res).toMatchObject({ conversations: 1, messages: 4 })
     const got = await apiJson<{ conversation: { title: string; pinned: boolean; instructions: string; model: string }; messages: Message[] }>('/v1/conversations/c-old')
-    expect(got.conversation).toMatchObject({ title: 'Rakhi gift ideas', pinned: true, instructions: 'Be brief', model: 'openai/gpt-6-luna' })
+    expect(got.conversation).toMatchObject({ title: 'Rakhi gift ideas', pinned: true, instructions: 'Be brief', model: GENERATION_MODEL })
     expect(got.messages.map((m) => m.id)).toEqual(['m1', 'm2', 'm3', 'm4'])
     expect(got.messages[0]!.attachments![0]).toMatchObject({ kind: 'image', mime: 'image/png', size: 3 })
     expect(got.messages[1]).toMatchObject({ model: 'openai/gpt-6-luna', status: 'complete', usage: { costUsd: 0.001 } })

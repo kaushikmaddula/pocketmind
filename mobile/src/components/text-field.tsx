@@ -1,5 +1,5 @@
-import { useState, type ComponentRef, type ReactNode, type Ref } from 'react'
-import { TextInput, View, type TextInputProps } from 'react-native'
+import { useCallback, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react'
+import { Pressable, TextInput, View, type TextInputProps } from 'react-native'
 import { alpha, radius, useTheme } from '@/theme'
 import { AppText } from './text'
 
@@ -18,6 +18,12 @@ export interface TextFieldProps extends TextInputProps {
 /** v1 TextField/TextArea: label above, surface-2 box, accent focus ring, hint or error below. */
 export function TextField({ label, hint, error, leading, trailing, lines, mono, style, onFocus, onBlur, ref, ...rest }: TextFieldProps) {
   const { c } = useTheme()
+  const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const attachInput = useCallback((node: ComponentRef<typeof TextInput> | null) => {
+    input.current = node
+    if (typeof ref === 'function') return ref(node)
+    if (ref) ref.current = node
+  }, [ref])
   const [focused, setFocused] = useState(false)
   const multiline = !!lines
   return (
@@ -41,9 +47,13 @@ export function TextField({ label, hint, error, leading, trailing, lines, mono, 
           boxShadow: focused ? `0 0 0 3px ${alpha(c.accent, 0.15)}` : undefined,
         }}
       >
-        {leading}
+        {leading ? (
+          <Pressable accessible={false} hitSlop={{ left: 14, right: 6, top: 3, bottom: 3 }} onPress={() => input.current?.focus()} style={{ alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 20 }}>
+            {leading}
+          </Pressable>
+        ) : null}
         <TextInput
-          ref={ref}
+          ref={attachInput}
           placeholderTextColor={c.muted}
           selectionColor={c.accent}
           accessibilityLabel={rest.accessibilityLabel ?? label}
@@ -62,7 +72,7 @@ export function TextField({ label, hint, error, leading, trailing, lines, mono, 
             {
               flex: 1,
               minHeight: multiline ? Math.max(1, lines!) * 22 + 20 : 44,
-              paddingVertical: multiline ? 10 : 10,
+              paddingVertical: 10,
               color: c.text,
               fontSize: mono ? 14 : 16,
               lineHeight: mono ? 20 : 22,

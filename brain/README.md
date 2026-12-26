@@ -38,6 +38,12 @@ Notes:
   "tap retry" message; pending approvals of that run expire.
 - `GET /v1/diagnostics` checks the OpenRouter key, the model catalog and Workers AI embeddings.
 
+## Model and file support
+
+The Brain uses `deepseek/deepseek-v4.1-flash-1214` through OpenRouter for all cloud generation. This includes chat, research, background tasks, custom assistants, memory extraction and Verify. Verify runs a second pass with DeepSeek. Council requests return HTTP 400. The Brain ignores older model preferences and preserves model labels on past messages. The `single_model` feature in `GET /v1/me` identifies this behavior.
+
+DeepSeek can read attached images. The Worker extracts PDF text locally. For scans, upload the pages as images. Audio transcription and image generation are unavailable. Memory and library search keep the existing Workers AI BGE-M3 embeddings and vector indexes.
+
 ## Run locally
 
 ```bash
@@ -77,7 +83,7 @@ Keep Worker secrets out of the repository and mobile builds.
 |---|---|---|
 | `OWNER_TOKEN` | `pocketmind-brain-token` | bearer token the apps send |
 | `SECRETS_KEY` | `pocketmind-brain-secrets-key` | 32-byte hex, encrypts connector tokens at rest |
-| `OPENROUTER_API_KEY` | Dedicated key recommended | Default chat, Council, summaries and research synthesis. Check key status with authenticated `GET /v1/diagnostics`. |
+| `OPENROUTER_API_KEY` | Dedicated key recommended | DeepSeek chat, verification, summaries and research synthesis. Check key status with authenticated `GET /v1/diagnostics`. |
 | `EXA_API_KEY` | — | Enables Exa Search and Contents, including standalone `POST /v1/sources` when model credentials are unavailable. |
 | `POCKETMIND_LANGSMITH_KEY` | — | Optional metadata only. Leave tracing disabled unless explicitly authorized. |
 | `EXPO_ACCESS_TOKEN` | — | optional (Expo push works without it at low volume) |

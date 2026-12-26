@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BrainError, type ModelChunk } from '../../src/contracts'
 import { OpenRouterClient, mergeReasoningDetails, parseLooseJson, toWireMessages } from '../../src/core/models'
@@ -28,10 +29,10 @@ describe('OpenRouterClient', () => {
         { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'web_', arguments: '{"q":' } }] } }] },
         { choices: [{ delta: { tool_calls: [{ index: 0, function: { name: 'search', arguments: '"rain"}' } }] } }] },
         { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
-        { ...usageChunk(0.0042, 1200, 80), model: 'anthropic/claude-haiku-5.5' },
+        { ...usageChunk(0.0042, 1200, 80), model: GENERATION_MODEL },
       ],
     })
-    const chunks = await collect(client().stream({ model: 'test/model', messages: [{ role: 'user', content: 'hi' }], feature: 'chat' }))
+    const chunks = await collect(client().stream({ model: GENERATION_MODEL, messages: [{ role: 'user', content: 'hi' }], feature: 'chat' }))
     expect(chunks.flatMap((c) => (c.type === 'reasoning' ? [c.delta] : [])).join('')).toBe('Thinking…')
     expect(chunks.find((c) => c.type === 'citations')).toEqual({ type: 'citations', citations: [{ url: 'https://a.example/x', title: 'A' }] })
     expect(chunks.find((c) => c.type === 'images')).toEqual({ type: 'images', dataUrls: ['data:image/png;base64,iVBORw0KGgo='] })
@@ -42,7 +43,7 @@ describe('OpenRouterClient', () => {
     expect(chunks.find((c) => c.type === 'usage')).toEqual({
       type: 'usage',
       usage: { inputTokens: 1200, outputTokens: 80, costUsd: 0.0042 },
-      model: 'anthropic/claude-haiku-5.5',
+      model: GENERATION_MODEL,
     })
     const finish = chunks.at(-1) as Extract<ModelChunk, { type: 'finish' }>
     expect(finish.reason).toBe('tool_calls')
@@ -56,30 +57,29 @@ describe('OpenRouterClient', () => {
         { choices: [], usage: { prompt_tokens: 2, completion_tokens: 9, cost: 0.000003, is_byok: true, cost_details: { upstream_inference_cost: 0.0000705 } } },
       ],
     })
-    const r = await client().complete({ model: 'test/model', messages: [], feature: 't' })
+    const r = await client().complete({ model: GENERATION_MODEL, messages: [], feature: 't' })
     expect(r.usage.costUsd).toBeCloseTo(0.0000735, 10)
   })
 
   it('rejects implicit web models or plugins and excludes them from model fallbacks', async () => {
-    const req = { model: 'test/model', messages: [], feature: 'test' }
+    const req = { model: GENERATION_MODEL, messages: [], feature: 'test' }
     for (const id of ['test/model:online', 'perplexity/sonar-pro', 'openai/gpt-4o-search-preview']) {
       await expect(client().buildBody({ ...req, model: id })).rejects.toThrow(/Exa/)
     }
     await expect(client().buildBody({ ...req, plugins: [{ id: 'web' }] })).rejects.toThrow(/Exa/)
   })
 
-  it('builds the request: fallbacks, reasoning, json schema, plugins, tools', async () => {
+  it('keeps reasoning, JSON schema and tools while dropping alternate models', async () => {
     fake = fakeOpenRouter({ chunks: textReply('{"a":1}') })
     await client().complete({
-      model: 'test/model',
-      fallbacks: ['other/model', 'test/model', 'test/foo:online'],
+      model: GENERATION_MODEL,
+      fallbacks: ['other/model', GENERATION_MODEL, 'test/foo:online'],
       messages: [
         { role: 'system', content: 's' },
         { role: 'assistant', content: '', reasoning: 'hidden' },
         { role: 'user', content: 'u' },
       ],
       reasoning: { effort: 'high' },
-      plugins: [{ id: 'response-healing' }],
       tools: [{ type: 'function', function: { name: 't', description: 'd', parameters: { type: 'object' } } }],
       toolChoice: 'auto',
       maxTokens: 500,
@@ -88,9 +88,10 @@ describe('OpenRouterClient', () => {
       feature: 'test',
     })
     const body = fake.requests[0]!
-    expect(body.models).toEqual(['test/model', 'other/model'])
+    expect(body.model).toBe(GENERATION_MODEL)
+    expect(body.models).toBeUndefined()
     expect(body.reasoning).toEqual({ effort: 'high' })
-    expect(body.plugins).toEqual([{ id: 'response-healing' }])
+    expect(body.plugins).toBeUndefined()
     expect(body.tool_choice).toBe('auto')
     expect(body.max_tokens).toBe(500)
     expect(body.temperature).toBe(0.3)
@@ -106,7 +107,7 @@ describe('OpenRouterClient', () => {
   it('json() repairs bad JSON once', async () => {
     fake = fakeOpenRouter({ chunks: textReply('sure! {"name": ') }, { chunks: textReply('```json\n{"name":"Kaushik","city":"Hyderabad"}\n```') })
     const out = await client().json<{ name: string }>({
-      model: 'test/model',
+      model: GENERATION_MODEL,
       messages: [{ role: 'user', content: 'who' }],
       feature: 'test',
       responseSchema: { name: 'p', schema: { type: 'object', required: ['name'] } },
@@ -117,41 +118,41 @@ describe('OpenRouterClient', () => {
 
   it('maps provider failures to friendly BrainErrors', async () => {
     fake = fakeOpenRouter({ chunks: [], status: 401, errorBody: { error: { message: 'User not found.', code: 401 } } })
-    await expect(client().complete({ model: 'test/model', messages: [], feature: 't' })).rejects.toMatchObject({
+    await expect(client().complete({ model: GENERATION_MODEL, messages: [], feature: 't' })).rejects.toMatchObject({
       code: 'provider_error',
       retryable: false,
       message: expect.stringContaining('API key'),
     })
     fake.push({ chunks: [], status: 400, errorBody: { error: { message: 'This model does not exist', code: 400 } } })
-    await expect(client().complete({ model: 'x/y', messages: [], feature: 't' })).rejects.toMatchObject({ code: 'model_unavailable' })
+    await expect(client().complete({ model: GENERATION_MODEL, messages: [], feature: 't' })).rejects.toMatchObject({ code: 'model_unavailable' })
     fake.push({ chunks: [], status: 400, errorBody: { error: { message: "This endpoint's maximum context length is 8192 tokens", code: 400 } } })
-    await expect(client().complete({ model: 'test/model', messages: [], feature: 't' })).rejects.toMatchObject({ code: 'context_too_long' })
+    await expect(client().complete({ model: GENERATION_MODEL, messages: [], feature: 't' })).rejects.toMatchObject({ code: 'context_too_long' })
     // mid-stream error chunk
     fake.push({ chunks: [{ error: { message: 'Rate limit exceeded: free-models-per-day', code: 429 } }] })
-    await expect(client().complete({ model: 'test/model', messages: [], feature: 't' })).rejects.toMatchObject({ code: 'rate_limited', retryable: false })
+    await expect(client().complete({ model: GENERATION_MODEL, messages: [], feature: 't' })).rejects.toMatchObject({ code: 'rate_limited', retryable: false })
   })
 
   it('aborts via signal', async () => {
     fake = fakeOpenRouter({ chunks: textReply('a b c d e f', { pieces: 6 }), delayMs: 30 })
     const ctrl = new AbortController()
     setTimeout(() => ctrl.abort(), 50)
-    await expect(collect(client().stream({ model: 'test/model', messages: [], feature: 't', signal: ctrl.signal }))).rejects.toBeInstanceOf(BrainError)
+    await expect(collect(client().stream({ model: GENERATION_MODEL, messages: [], feature: 't', signal: ctrl.signal }))).rejects.toBeInstanceOf(BrainError)
   })
 
   it('times out a silent stream', async () => {
     fake = fakeOpenRouter({ chunks: textReply('late'), delayMs: 300 })
     const c = new OpenRouterClient({ apiKey: 'k', backoffMs: 1, idleTimeoutMs: 50 })
     fake.push({ chunks: textReply('late'), delayMs: 300 }, { chunks: textReply('late'), delayMs: 300 }, { chunks: textReply('late'), delayMs: 300 })
-    await expect(c.complete({ model: 'test/model', messages: [], feature: 't' })).rejects.toMatchObject({ message: 'The model stopped responding' })
+    await expect(c.complete({ model: GENERATION_MODEL, messages: [], feature: 't' })).rejects.toMatchObject({ message: 'The model stopped responding' })
   })
 
   it('caches the catalog and maps ModelInfo', async () => {
     fake = fakeOpenRouter()
     const c = client()
     const list = await c.catalog()
-    expect(list[0]).toMatchObject({ id: 'test/model', provider: 'test', supportsTools: true, pricing: { input: 1, output: 2 }, contextLength: 128000 })
+    expect(list[0]).toMatchObject({ id: GENERATION_MODEL, provider: 'deepseek', supportsTools: true, pricing: { input: 1, output: 2 }, contextLength: 128000 })
     await c.catalog()
-    await c.getModel('test/model')
+    await c.getModel(GENERATION_MODEL)
   })
 })
 

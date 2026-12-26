@@ -1,14 +1,13 @@
 /** Per-conversation preferences and drafts. A mode overlays the user's ordinary chat choices. */
 import type { ChatOptions, Effort, MeResponse } from '@shared/protocol'
 import { create } from 'zustand'
+import { FLASH_MODEL } from '@/features/models/flash'
 import { kv } from '@/lib/kv'
 
 export interface ComposerOptions {
-  model: string
   effort: Effort
-  /** Omit the override to honor the owner's settings, including "Never". */
-  webSearch?: 'auto' | 'on' | 'off'
-  council: string[]
+  /** Explicit preference for this chat. Otherwise use the owner's search setting. */
+  webSearch?: 'on' | 'off'
   research: boolean
   verify: boolean
   incognito: boolean
@@ -16,14 +15,13 @@ export interface ComposerOptions {
   projectId?: string
 }
 
-export const DEFAULT_OPTIONS: ComposerOptions = { model: 'auto', effort: 'auto', council: [], research: false, verify: false, incognito: false }
+export const DEFAULT_OPTIONS: ComposerOptions = { effort: 'auto', research: false, verify: false, incognito: false }
 
 export function chatCapabilities(me?: MeResponse) {
   const features = new Set(me?.features)
   return {
     research: features.has('research'),
     search: features.has('web_search') || features.has('research'),
-    council: features.has('council') || (features.has('module:agents') && features.has('langgraph')),
     projectMemory: features.has('project_memory'),
   }
 }
@@ -42,31 +40,42 @@ export const useComposer = create<ComposerState>((set, get) => ({
     if (patch.incognito) setDraft(key, '')
     set((s) => ({ options: { ...s.options, [key]: { ...(s.options[key] ?? DEFAULT_OPTIONS), ...patch } } }))
   },
-  move: (from, to) =>
+  move: (from, to) => {
+    if (from === to) return
+    // A follow-up typed while the first reply streams belongs to the resulting conversation.
+    const draft = getDraft(from)
+    if (draft) {
+      if (!get().get(from).incognito) setDraft(to, draft)
+      setDraft(from, '')
+    }
     set((s) => {
       const opts = s.options[from]
-      if (!opts || from === to) return s
+      if (!opts) return s
       const options = { ...s.options, [to]: opts }
       delete options[from]
       return { options }
-    }),
+    })
+  },
 }))
 
 export function useComposerOptions(key: string): ComposerOptions {
   return useComposer((s) => s.options[key] ?? DEFAULT_OPTIONS)
 }
 
-export function toChatOptions(o: ComposerOptions): ChatOptions {
-  const council = !o.research && o.council.length >= 2 ? o.council : undefined
+/** Deep research is an explicit opt-in. Leaving it restores the chat's previous preference. */
+export function searchForChat(o: ComposerOptions, saved?: ChatOptions['webSearch']): 'on' | 'off' {
+  if (o.research) return 'on'
+  return o.webSearch ?? (o.incognito || saved === 'off' ? 'off' : 'on')
+}
+
+export function toChatOptions(o: ComposerOptions, saved?: ChatOptions['webSearch']): ChatOptions {
   return {
-    model: o.model,
+    model: FLASH_MODEL,
     effort: o.research ? 'deep' : o.effort,
-    // Research explicitly opts in to search. Council members do not get browsing tools.
-    webSearch: o.research ? 'on' : council ? 'off' : o.webSearch ?? (o.incognito ? 'off' : undefined),
+    webSearch: searchForChat(o, saved),
     incognito: o.incognito || undefined,
     verify: o.verify || undefined,
     research: o.research || undefined,
-    council,
     assistantId: o.assistantId,
     projectId: o.projectId,
   }

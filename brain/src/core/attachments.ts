@@ -1,6 +1,7 @@
 /** Attachments: owner uploads and generated images, stored through Files; turned into model content parts. */
 import type { Attachment, Id } from '../../../shared/protocol'
 import { BrainError, type ContentPart, type Db, type Files } from '../contracts'
+import { extractReadablePdf, pagesToText } from '../tools/util/pdf'
 import { badRequest, bytesToBase64, truncate } from './util'
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
@@ -131,13 +132,18 @@ export async function attachmentResponse(db: Db, files: Files, id: Id): Promise<
   })
 }
 
-/** image → data URL, PDF → OpenRouter file part, text files → text part; anything else → a short note. */
+/** image → data URL, PDF → locally extracted text, text files → text part; anything else → a short note. */
 export async function attachmentToContentWith(files: Files, att: Attachment): Promise<ContentPart> {
   const bytes = await files.getBytes(att.id)
   if (!bytes) return { type: 'text', text: `[Attachment ${att.name} is no longer available]` }
   const u8 = new Uint8Array(bytes)
   if (att.kind === 'image') return { type: 'image_url', image_url: { url: `data:${att.mime};base64,${bytesToBase64(u8)}` } }
-  if (att.kind === 'pdf') return { type: 'file', file: { filename: att.name, file_data: `data:application/pdf;base64,${bytesToBase64(u8)}` } }
+  if (att.kind === 'pdf') {
+    const pdf = await extractReadablePdf(u8)
+    const text = truncate(pagesToText(pdf.pages), MAX_TEXT_CHARS)
+    return { type: 'text', text: 'Attached PDF "' + att.name + '":\n\n' + text }
+  }
+  if (att.kind === 'audio') throw badRequest('Audio transcription is unavailable. Paste a transcript or use dictation.')
   if (isTextLike(att.mime, att.name)) {
     const text = new TextDecoder().decode(u8)
     return { type: 'text', text: `Attached file "${att.name}":\n\n${truncate(text, MAX_TEXT_CHARS)}` }

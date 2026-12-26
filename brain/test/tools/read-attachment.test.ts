@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Attachment, Message } from '../../../shared/protocol'
 import { readAttachment } from '../../src/tools/read-attachment'
@@ -47,13 +48,22 @@ describe('read_attachment', () => {
     const res = await readAttachment.run({ attachmentId: att.id, question: 'what is the total' }, ctx)
     expect(res.content).toContain('TOTAL ₹1,240')
     const call = ctx.models.calls.at(-1)
+    expect(call?.model).toBe(GENERATION_MODEL)
     expect(JSON.stringify(call?.messages)).toContain('data:image/jpeg;base64,')
     expect(JSON.stringify(call?.messages)).toContain('what is the total')
   })
 
-  it('transcribes audio with Workers AI', async () => {
+  it('does not send audio to another model', async () => {
     const att = await attach('memo.m4a', 'audio/mp4', new Uint8Array([1, 2, 3]), 'audio')
-    expect((await readAttachment.run({ attachmentId: att.id }, ctx)).content).toContain('transcribed audio')
+    const transcribe = vi.spyOn(ctx.env.AI, 'run')
+    await expect(readAttachment.run({ attachmentId: att.id }, ctx)).rejects.toThrow(/transcription is unavailable/i)
+    expect(transcribe).not.toHaveBeenCalled()
+  })
+
+  it('asks for page images when a PDF has no text instead of invoking another OCR model', async () => {
+    const att = await attach('scan.pdf', 'application/pdf', makePdf([' ']), 'pdf')
+    await expect(readAttachment.run({ attachmentId: att.id }, ctx)).rejects.toThrow(/upload scanned pages as images/i)
+    expect(ctx.models.calls).toHaveLength(0)
   })
 
   it('reads Word documents', async () => {

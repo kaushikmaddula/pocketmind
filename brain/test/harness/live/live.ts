@@ -1,8 +1,9 @@
 /**
- * Live proof for the harness against real OpenRouter models (cheap ones). Not part of `vitest run`.
+ * Live proof for the harness against the pinned OpenRouter model. Not part of `vitest run`.
  *   pnpm --dir brain exec tsx test/harness/live/live.ts [router|embed|extract|verify|curate|style|misc|all]
  * Writes evals/reports/live-harness-<date>.md with every real output.
  */
+import { GENERATION_MODEL } from '../../../src/core/generation'
 import { mkdir, writeFile } from 'node:fs/promises'
 import type { ChatMessage, LoopResult, TurnInput, TurnPlan } from '../../../src/contracts'
 import { summarize } from '../../../src/harness/compaction'
@@ -104,7 +105,7 @@ async function seed(c: TestRunContext, texts: [string, Parameters<typeof insertM
 }
 
 async function extraction() {
-  say('## Memory extraction (helper: openai/gpt-6-luna)')
+  say('## Memory extraction with ' + GENERATION_MODEL)
   const cases: { user: string; reply: string }[] = [
     {
       user: "btw I moved to Bangalore last month, and my budget for the new laptop is 1.2 lakh. Also my sister's wedding is on 12 December.",
@@ -142,9 +143,9 @@ const EMI_TRANSCRIPT: ChatMessage[] = [
 ]
 
 async function verification() {
-  say('## Verifier (critic google/gemini-3.8-flash, writer anthropic/claude-haiku-5.5)')
+  say('## Verification pass with ' + GENERATION_MODEL)
   const plan: TurnPlan = {
-    model: 'anthropic/claude-haiku-5.5',
+    model: GENERATION_MODEL,
     fallbacks: [],
     effort: 'balanced',
     system: [{ role: 'system', content: 'You are PocketMind, a personal AI. Owner settings: India, currency INR.' }],
@@ -226,7 +227,7 @@ async function misc() {
 const which = process.argv[2] ?? 'all'
 const steps: Record<string, () => Promise<void>> = {
   router: async () => {
-    for (const m of (process.env.ROUTER_MODELS ?? 'openai/gpt-6-luna').split(',')) await router(m)
+    await router(GENERATION_MODEL)
   },
   embed: embedCalibration,
   extract: extraction,

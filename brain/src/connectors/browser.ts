@@ -3,6 +3,7 @@
  * through a goal step by step (navigate, click, type, select). Before any step that could pay, book, send, post or
  * delete, it stops and asks the owner — and a rejection ends the task.
  */
+import { GENERATION_MODEL } from '../core/generation'
 import puppeteer, { type Browser, type Page } from './puppeteer.js'
 import type { RunContext, Tool, ToolResult } from '../contracts'
 import { clip, errorMessage } from '../agents/lib/ctx'
@@ -154,8 +155,7 @@ export async function browserTask(args: Record<string, unknown>, ctx: RunContext
   const goal = argStr(args, 'goal')
   const start = argStr(args, 'startUrl')
   const maxSteps = argNum(args, 'maxSteps', 12, 1, 25)
-  const settings = ctx.settings()
-  const model = settings.routing.chat
+  const model = GENERATION_MODEL
   const browser = await launch(ctx)
   const log: string[] = []
   const parent = ctx.step('tool', `Browser: ${clip(goal, 70)}`, { name: 'browser_task', model })

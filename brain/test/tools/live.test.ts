@@ -3,26 +3,15 @@
  *   LIVE_TOOLS=1 npx vitest run test/tools/live.test.ts   (key from OPENROUTER_API_KEY or the macOS Keychain)
  * Embeddings use the hashing fake here (Workers AI only exists inside workerd; the live worker covers bge-m3).
  */
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import type { ModelRequest, ModelResult } from '../../src/contracts'
 import { runCode } from '../../src/tools/code/run-code'
 import { convertCurrency } from '../../src/tools/currency'
-import { generateImage } from '../../src/tools/generate-image'
 import { getTime } from '../../src/tools/time'
-import { describeImage } from '../../src/tools/util/extract'
-import { toBase64 } from '../../src/tools/util/text'
 import { weather } from '../../src/tools/weather'
 import { webFetch } from '../../src/tools/web-fetch'
 import { webSearch } from '../../src/tools/web-search'
 import { fakeCtx, fakeModels, nodeImport, type FakeCtx } from './helpers'
-
-vi.mock('../../src/core/api', async (orig) => ({
-  ...(await orig<typeof import('../../src/core/api')>()),
-  saveAttachment: async (ctx: FakeCtx, bytes: Uint8Array, mime: string, name: string) => {
-    const { id, size } = await ctx.files.put(bytes.slice().buffer as ArrayBuffer, { mime, name })
-    return { id, kind: 'image', name, mime, size, url: `/v1/attachments/${id}` }
-  },
-}))
 
 const { execFileSync } = await nodeImport('child_process')
 const { writeFileSync } = await nodeImport('fs')
@@ -113,17 +102,4 @@ describe.skipIf(!LIVE)('LIVE tools', () => {
     log('get_time', res.content)
     expect(res.content).toContain('Europe/London')
   }, 30_000)
-
-  it('generate_image + read it back with a vision model', async () => {
-    const ctx = liveCtx()
-    const res = await generateImage.run({ prompt: 'A flat illustration of a cup of masala chai on a wooden table with the word "CHAI" written on the cup', aspectRatio: '1:1' }, ctx)
-    const id = res.imageIds?.[0] ?? ''
-    const file = ctx.files.store.get(id)
-    if (file) writeFileSync('/tmp/pm-tools-live-image.png', file.bytes)
-    log('generate_image', `${res.content}\nbytes=${file?.bytes.byteLength} mime=${file?.mime}\ncharges=${JSON.stringify(ctx.charges)}`)
-    expect(file?.bytes.byteLength).toBeGreaterThan(10_000)
-    const desc = await describeImage(ctx, `data:${file?.mime};base64,${toBase64(file?.bytes ?? new Uint8Array())}`, undefined, 'read_attachment')
-    log('vision description of generated image', desc)
-    expect(desc.toLowerCase()).toContain('chai')
-  }, 180_000)
 })

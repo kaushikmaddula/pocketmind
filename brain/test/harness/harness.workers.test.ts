@@ -2,6 +2,7 @@
  * End to end through the real Worker + Durable Object + core run engine, with a content-aware fake OpenRouter
  * (answers router / memory / critic / style / title calls by what they ask for) and the deterministic embedder.
  */
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrainEvent, Memory, Message, Profile, StyleCard } from '../../../shared/protocol'
 import { REVISE_INSTRUCTIONS } from '../../src/harness/verify'
@@ -50,7 +51,7 @@ function answer(body: Record<string, any>): Chunk[] {
 }
 
 const CATALOG = {
-  data: ['test/model', 'other/critic'].map((id) => ({
+  data: [GENERATION_MODEL, 'test/model', 'other/critic'].map((id) => ({
     id,
     name: id,
     context_length: 128000,
@@ -130,7 +131,7 @@ describe('harness through /v1/chat', () => {
     const events = await chat({ text: 'which laptop should I buy for xcode work? I want a 15-inch screen' })
     await idle()
 
-    expect(ofType(events, 'route')[0]).toMatchObject({ model: 'test/model', effort: 'balanced', reason: 'Laptop pick for Xcode · balanced' })
+    expect(ofType(events, 'route')[0]).toMatchObject({ model: GENERATION_MODEL, effort: 'balanced', reason: 'Laptop pick for Xcode · balanced' })
     const sent = chatRequests()[0]!
     const system = sent.messages.filter((m: any) => m.role === 'system').map((m: any) => m.content).join('\n')
     expect(system).toContain('You are PocketMind')
@@ -152,9 +153,20 @@ describe('harness through /v1/chat', () => {
     expect(conv.messages.at(-1)?.memoryNote).toBe('Remembered: Wants a 15-inch screen')
   })
 
-  it('small talk skips the router and memory', async () => {
+  it('accepts a retired model id from old clients but sends every call to DeepSeek', async () => {
+    script.chat = [textReply('Done')]
+    const events = await chat({ text: 'Write a short message', options: { model: 'test/model', webSearch: 'off' } })
+    await idle()
+    expect(ofType(events, 'done')[0]?.message.model).toBe(GENERATION_MODEL)
+    expect(requests.length).toBeGreaterThan(1)
+    expect(requests.every((req) => req.model === GENERATION_MODEL && req.models == null)).toBe(true)
+    const { models } = await apiJson<{ models: { id: string }[] }>('/v1/models')
+    expect(models.map((m) => m.id)).toEqual([GENERATION_MODEL])
+  })
+
+  it('small talk with Web off skips the router and memory', async () => {
     script.chat = [textReply('Hey! What are we building today?')]
-    const events = await chat({ text: 'hi' })
+    const events = await chat({ text: 'hi', options: { webSearch: 'off' } })
     expect(ofType(events, 'route')[0]?.reason).toBe('Small talk · quick reply')
     expect(requests.some((r) => r.response_format?.json_schema?.name === 'route')).toBe(false)
   })
@@ -168,7 +180,7 @@ describe('harness through /v1/chat', () => {
     expect(textOf(events)).toBe('**EMI: ₹20,758/month.**')
     const check = ofType(events, 'step').filter((s) => s.step.kind === 'check').at(-1)
     expect(check?.step.detail).toContain('EMI is wrong')
-    expect(requests.find((r) => r.response_format?.json_schema?.name === 'review')?.model).toBe('other/critic')
+    expect(requests.find((r) => r.response_format?.json_schema?.name === 'review')?.model).toBe(GENERATION_MODEL)
   })
 
   it('incognito turns read no memories and learn nothing', async () => {

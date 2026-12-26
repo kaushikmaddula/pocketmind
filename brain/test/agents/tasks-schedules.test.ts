@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/core/api', async () => (await import('./helpers/core')).fakeCore)
@@ -319,11 +320,11 @@ describe('agent tools', () => {
     const models = new FakeModels((r) => result(`${r.feature} says hi`, { model: r.model, usage: usage(0.01) }))
     const rc = fakeRoute({ models })
     const run = rc.createRun({})
-    const r = await tool('spawn_agents').run({ agents: [{ role: 'researcher', task: 'A' }, { role: 'critic', task: 'B' }, { role: 'bogus', task: 'C' }] }, run)
+    const r = await tool('spawn_agents').run({ agents: [{ role: 'researcher', task: 'A', model: 'retired/model' }, { role: 'critic', task: 'B' }, { role: 'bogus', task: 'C' }] }, run)
     expect(r.content).toMatch(/agent:researcher says hi/)
     expect(r.content).toMatch(/agent:critic says hi/)
     expect(r.content).toMatch(/agent:custom says hi/)
-    expect(models.calls.map((c) => c.model).sort()).toEqual(['test/chat', 'test/critic', 'test/researcher'])
+    expect(models.calls.map((c) => c.model)).toEqual([GENERATION_MODEL, GENERATION_MODEL, GENERATION_MODEL])
   })
 
   it('list_tasks shows tasks and schedules', async () => {

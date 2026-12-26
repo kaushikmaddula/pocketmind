@@ -10,7 +10,7 @@ import type { RunContext, TurnPlan } from '../contracts'
 import { tracePlan } from './tracing'
 import type { RouteDecision } from './router'
 
-type Dispatch = 'chat' | 'research' | 'council'
+type Dispatch = 'chat' | 'research'
 type Recall = 'skipped' | 'empty' | 'matched' | 'unavailable'
 
 // Only coarse control signals ever enter graph state, even with tracing switched off.

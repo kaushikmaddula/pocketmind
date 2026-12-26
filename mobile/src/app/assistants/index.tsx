@@ -1,18 +1,15 @@
 import { router, Stack } from 'expo-router'
 import { FlatList, RefreshControl, View } from 'react-native'
-import { useAssistants, useModels } from '@/api/queries'
+import { useAssistants } from '@/api/queries'
 import { Button, IconButton } from '@/components/button'
 import { ListRow } from '@/components/list'
 import { EmptyState, ErrorState, LoadingState } from '@/components/states'
-import { shortModelName } from '@/features/models/picker-bridge'
 import { radius, useTheme } from '@/theme'
 
 /** Assistants: agents with their own instructions, model, tools and memory setting. */
 export default function AssistantsScreen() {
   const { c } = useTheme()
   const assistants = useAssistants()
-  const models = useModels()
-  const names = new Map((models.data ?? []).map((m) => [m.id, m.name]))
   return (
     <>
       <Stack.Screen options={{ title: 'Assistants', headerRight: () => <IconButton label="New assistant" icon="plus" onPress={() => router.push({ pathname: '/assistants/[id]', params: { id: 'new' } })} /> }} />
@@ -36,7 +33,7 @@ export default function AssistantsScreen() {
                 <ListRow
                   emoji={item.emoji}
                   label={item.name}
-                  description={[item.description, `${shortModelName(item.model, names)}${item.tools.length ? ` · ${item.tools.length} tools` : ''}${item.builtIn ? ' · built-in' : ''}`].filter(Boolean).join('\n')}
+                  description={item.description || (item.builtIn ? 'Built-in assistant' : 'Custom assistant')}
                   onPress={() => router.push({ pathname: '/assistants/[id]', params: { id: item.id } })}
                   accessibilityHint="Opens the assistant to edit"
                   chevron={false}

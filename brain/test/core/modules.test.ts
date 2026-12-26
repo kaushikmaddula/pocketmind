@@ -2,6 +2,7 @@
  * Core with real modules plugged in through the contracts only: a harness that plans tools + verification,
  * a tools module, a module route and module migrations.
  */
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { BrainEvent, Message } from '../../../shared/protocol'
 import type { AgentsModule, BrainModule, HarnessModule } from '../../src/contracts'
@@ -18,7 +19,7 @@ const harness: HarnessModule = {
   hooks: {
     async planTurn(input, ctx) {
       return {
-        model: 'test/model',
+        model: GENERATION_MODEL,
         fallbacks: [],
         effort: 'balanced',
         system: [{ role: 'system', content: `You help ${ctx.settings().ownerName}.` }],

@@ -1,38 +1,34 @@
-/**
- * The chat: v1 layout (top bar with the model as title, one column of messages, bottom composer),
- * native keyboard tracking, smart autoscroll, streaming turns from the runtime merged over the cached
- * conversation.
- */
 import type { Message } from '@shared/protocol'
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { router, useNavigation } from 'expo-router'
 import { DrawerActions } from 'expo-router/react-navigation'
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, Share, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native'
-import { KeyboardChatScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
+import { FlatList, Keyboard, Pressable, Share, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps } from 'react-native'
+import { KeyboardChatScrollView, KeyboardStickyView, useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { errorCopy } from '@/api/errors'
-import { queryClient, queryKeys, useAssistants, useConversation, useDeleteConversation, useModels, usePatchConversation, useProjects } from '@/api/queries'
+import { queryClient, queryKeys, useAssistants, useBrainSettings, useConversation, useDeleteConversation, usePatchConversation, useProjects } from '@/api/queries'
 import type { UploadFile } from '@/api/transport'
 import { IconButton } from '@/components/button'
-import { Icon } from '@/components/icon'
 import { confirm, prompt, showMenu } from '@/components/menu'
 import { AppText } from '@/components/text'
 import { toast } from '@/components/toast'
-import { openModelPicker, shortModelName } from '@/features/models/picker-bridge'
+import { FLASH_LABEL, FLASH_MODEL } from '@/features/models/flash'
 import { getClient, useConnection } from '@/state/connection'
 import { useOnline } from '@/state/network'
 import { alpha, useTheme } from '@/theme'
 import { AssistantMessage } from './components/assistant-message'
 import { Composer, type ComposerHandle, type NativeDraft } from './components/composer'
-import { EmptyChat } from './components/empty-chat'
+import { EmptyChat, openSourceSearch } from './components/empty-chat'
 import { UserMessage } from './components/user-message'
 import { chatCapabilities, toChatOptions, useComposer, useComposerOptions } from './composer-store'
 import type { MessageActions } from './message-actions'
 import { isBusy, isLocalKey, mergeMessages, useChatRuntime } from './runtime'
 import { useViewer } from './viewer-store'
+
+const modelNames = new Map<string, string>([[FLASH_MODEL, FLASH_LABEL]])
 
 const ChatScroll = forwardRef<never, ScrollViewProps & { bottomOffset: number }>(function ChatScroll({ bottomOffset, ...props }, ref) {
   return (
@@ -62,13 +58,14 @@ export interface ChatScreenProps {
 export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChange }: ChatScreenProps) {
   const { c } = useTheme()
   const insets = useSafeAreaInsets()
+  const keyboardVisible = useKeyboardState((state) => state.isVisible)
   const navigation = useNavigation()
   const online = useOnline()
   const list = useRef<FlatList<Message>>(null)
   const composer = useRef<ComposerHandle | null>(null)
   const atEnd = useRef(true)
   const [showJump, setShowJump] = useState(false)
-  const [composerHeight, setComposerHeight] = useState(120)
+  const [composerHeight, setComposerHeight] = useState(134 + insets.bottom)
 
   const entry = useChatRuntime((s) => s.live[id])
   const alias = useChatRuntime((s) => s.aliases[id])
@@ -81,13 +78,13 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
   const me = useConnection((s) => s.me)
   const demo = useConnection((s) => s.client?.isMock)
   const capabilities = chatCapabilities(me)
-  const models = useModels()
+  const { data: settings } = useBrainSettings()
+  const searchDefault = settings?.webSearchDefault
   const assistants = useAssistants()
   const projects = useProjects()
   const patchConversation = usePatchConversation()
   const deleteConversation = useDeleteConversation()
 
-  const modelNames = useMemo(() => new Map((models.data ?? []).map((m) => [m.id, m.name])), [models.data])
   const messages = useMemo(() => mergeMessages(data?.messages ?? [], entry), [data?.messages, entry])
   const busy = isBusy(entry)
   const assistant = assistants.data?.find((a) => a.id === (conversation?.assistantId ?? options.assistantId))
@@ -115,17 +112,23 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       return
     }
     if (!conversation) return
-    setOptions(id, { model: conversation.model ?? 'auto', effort: conversation.effort ?? 'auto', incognito: !!conversation.incognito, assistantId: conversation.assistantId, projectId: conversation.projectId })
+    setOptions(id, { effort: conversation.effort ?? 'auto', incognito: !!conversation.incognito, assistantId: conversation.assistantId, projectId: conversation.projectId })
   }, [conversation, id, setOptions, entry?.request.options?.incognito])
 
+  // FlatList estimates the last cell's edge, excluding the composer's bottom padding.
+  // The native scroll view also accounts for that padding and the current keyboard inset.
   const scrollToEnd = useCallback((animated = true) => {
-    requestAnimationFrame(() => list.current?.scrollToEnd({ animated }))
+    requestAnimationFrame(() => {
+      const scroller = list.current?.getScrollResponder()
+      if (scroller) scroller.scrollToEnd({ animated })
+      else list.current?.scrollToEnd({ animated })
+    })
   }, [])
 
   const send = useCallback(
     async (text: string, files: UploadFile[], extra: { editMessageId?: string; regenerateMessageId?: string } = {}) => {
       const opts = useComposer.getState().get(id)
-      const turnOptions = toChatOptions({ ...opts, incognito: memoryOff, projectId: currentProjectId })
+      const turnOptions = toChatOptions({ ...opts, incognito: memoryOff, projectId: currentProjectId }, searchDefault)
       if (!capabilities.search) turnOptions.webSearch = 'off'
       const key = await runtime().send({ key: isNew ? undefined : id, text, files, options: turnOptions, ...extra })
       if (key !== id) {
@@ -135,7 +138,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       atEnd.current = true
       scrollToEnd()
     },
-    [id, isNew, onKeyChange, runtime, scrollToEnd, memoryOff, currentProjectId, capabilities.search],
+    [id, isNew, onKeyChange, runtime, scrollToEnd, memoryOff, currentProjectId, capabilities.search, searchDefault],
   )
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
@@ -212,20 +215,26 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
   )
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
-    const distance = contentSize.height - (contentOffset.y + layoutMeasurement.height)
+    const { contentOffset, contentSize, layoutMeasurement, contentInset } = e.nativeEvent
+    const distance = contentSize.height + (contentInset?.bottom ?? 0) - (contentOffset.y + layoutMeasurement.height)
     atEnd.current = distance < 80
     const jump = distance > 300
     if (jump !== showJump) setShowJump(jump)
   }
 
-  const title = options.council.length ? 'Council' : assistant ? `${assistant.emoji} ${assistant.name}` : shortModelName(options.model, modelNames)
-  const subtitle = [assistant && options.model !== 'auto' ? shortModelName(options.model, modelNames) : '', project ? `${project.emoji ?? '📁'} ${project.name}` : '', memoryOff ? 'Memory off' : '', demo ? 'Demo' : ''].filter(Boolean).join(' · ')
+  const subtitle = [assistant?.name, project?.name, memoryOff ? 'Memory off' : '', demo ? 'Demo' : ''].filter(Boolean).join(' · ')
+  const chooseAssistant = () => showMenu([
+    { label: 'No assistant', onPress: () => setOptions(id, { assistantId: undefined }) },
+    ...(assistants.data ?? []).map((a) => ({
+      label: a.name + (a.id === options.assistantId ? '  ✓' : ''),
+      onPress: () => setOptions(id, { assistantId: a.id }),
+    })),
+  ], { title: 'Choose an assistant' })
 
   const canToggle = id === 'new' && !messages.length && !busy
   const toggleMemory = () => {
     void Haptics.selectionAsync()
-    setOptions(id, { incognito: !memoryOff, webSearch: undefined, research: false })
+    setOptions(id, { incognito: !memoryOff, webSearch: options.webSearch === 'off' ? 'off' : undefined, research: false })
   }
   const moveToProject = (next: string) => {
     if (!conversation) return
@@ -270,6 +279,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
           : []),
         ...(canToggle ? [{ label: memoryOff ? 'Use default memory settings' : 'Turn off memory for this chat', onPress: toggleMemory }] : []),
         { label: 'Review memories', onPress: () => router.push('/memory') },
+        { label: 'Tasks', onPress: () => router.push('/tasks') },
         { label: 'Usage and spending', onPress: () => router.push('/settings/usage') },
         { label: 'Settings', onPress: () => router.push('/settings') },
         ...(conversation
@@ -298,48 +308,34 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
     <View style={{ flex: 1, backgroundColor: c.bg }}>
       {/* top bar */}
       <View style={{ paddingTop: insets.top, backgroundColor: c.bg, zIndex: 2 }}>
-        <View style={{ height: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 6 }}>
-          <IconButton label="Chats" icon="line.3.horizontal" iconSize={22} onPress={() => navigation.dispatch(DrawerActions.openDrawer())} />
-          {canToggle ? (
-            <IconButton label={memoryOff ? 'Use default memory settings' : 'Turn off memory for this chat'} icon={memoryOff ? 'eye.slash.fill' : 'eye.slash'}
-              color={memoryOff ? c.accent : c.muted} accessibilityState={{ selected: memoryOff }} onPress={toggleMemory} />
-          ) : (
-            <IconButton label="Review memories" icon="brain.head.profile" color={c.muted} onPress={() => router.push('/memory')} />
-          )}
-          <View style={{ flex: 1, alignItems: 'center', minWidth: 0 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Model: ${title}${subtitle ? `, ${subtitle}` : ''}. Change model`}
-              onPress={() =>
-                openModelPicker({
-                  title: 'Model',
-                  selected: [options.model],
-                  allowAuto: true,
-                  onPick: ([m]) => {
-                    setOptions(id, { model: m ?? 'auto', council: [] })
-                    if (conversation) void patchConversation(conversation.id, { model: m }).catch(() => {})
-                  },
-                })
-              }
-              style={({ pressed }) => ({ minHeight: 44, maxWidth: '100%', paddingHorizontal: 10, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.surface : 'transparent' })}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: '100%' }}>
-                <AppText variant="heading" numberOfLines={1} maxFontSizeMultiplier={1.4} style={{ flexShrink: 1 }}>
-                  {title}
-                </AppText>
-                <Icon name="chevron.down" size={12} color={c.muted} weight="bold" />
-              </View>
-              {subtitle ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                  {memoryOff ? <Icon name="eye.slash" size={11} color={c.muted} /> : null}
-                  <AppText variant="small" color="muted" numberOfLines={1} maxFontSizeMultiplier={1.3}>
-                    {subtitle}
-                  </AppText>
-                </View>
-              ) : null}
-            </Pressable>
+        <View style={{ minHeight: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8 }}>
+          <IconButton
+            label="Open chat history"
+            icon="sidebar.left"
+            iconSize={22}
+            onPress={() => {
+              Keyboard.dismiss()
+              navigation.dispatch(DrawerActions.openDrawer())
+            }}
+          />
+          <View style={{ flex: 1, minWidth: 0, paddingLeft: 6, paddingVertical: 5 }}>
+            <AppText variant="heading" numberOfLines={1} maxFontSizeMultiplier={1.35} adjustsFontSizeToFit minimumFontScale={0.78}>
+              {FLASH_LABEL}
+            </AppText>
+            {subtitle ? <AppText variant="small" color="muted" numberOfLines={1} maxFontSizeMultiplier={1.4}>{subtitle}</AppText> : null}
           </View>
-          <IconButton label="New chat" icon="square.and.pencil" onPress={() => router.navigate({ pathname: '/c/[id]', params: { id: 'new' } })} />
+          <IconButton label="Search web sources" icon="magnifyingglass" onPress={openSourceSearch} />
+          {canToggle ? (
+            <IconButton
+              label={memoryOff ? 'Use default memory settings' : 'Turn off memory for this chat'}
+              icon={memoryOff ? 'eye.slash.fill' : 'eye.slash'}
+              color={memoryOff ? c.accent : c.text}
+              accessibilityState={{ selected: memoryOff }}
+              onPress={toggleMemory}
+            />
+          ) : (
+            <IconButton label="New chat" icon="square.and.pencil" onPress={() => router.navigate({ pathname: '/c/[id]', params: { id: 'new' } })} />
+          )}
           <IconButton label="Chat options" icon="ellipsis" onPress={chatMenu} />
         </View>
         {fromCache && !online ? (
@@ -354,16 +350,10 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       {empty && !loading && id === 'new' ? (
         <EmptyChat
           incognito={memoryOff}
-          onSources={me?.features.includes('source_search') ? () => router.push('/sources') : undefined}
+          keyboardVisible={keyboardVisible}
           onResearch={capabilities.research ? () => composer.current?.research() : undefined}
-          onCouncil={capabilities.council ? () => composer.current?.council() : undefined}
           onAttach={() => composer.current?.attach()}
-          onTasks={() => router.push('/tasks')}
-          onMemory={() => router.push('/memory')}
-          onUsage={() => router.push('/settings/usage')}
-          assistants={assistants.data ?? []}
-          selectedAssistantId={options.assistantId}
-          onPickAssistant={(aid) => setOptions(id, { assistantId: aid === options.assistantId ? undefined : aid })}
+          onAssistant={assistants.data?.length ? chooseAssistant : undefined}
           bottomInset={composerHeight}
         />
       ) : (
@@ -373,10 +363,11 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
           keyExtractor={(m) => m.id}
           renderScrollComponent={(props) => <ChatScroll {...props} bottomOffset={insets.bottom} />}
           contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: composerHeight + 16, gap: 24 }}
+          scrollIndicatorInsets={{ bottom: composerHeight }}
           onScroll={onScroll}
           scrollEventThrottle={32}
           onContentSizeChange={() => {
-            if (atEnd.current) list.current?.scrollToEnd({ animated: false })
+            if (atEnd.current) scrollToEnd(false)
           }}
           ListHeaderComponent={
             loading ? (
@@ -425,18 +416,20 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
       )}
 
       {showJump && !empty ? (
-        <Animated.View entering={FadeIn} exiting={FadeOut} style={{ position: 'absolute', alignSelf: 'center', bottom: composerHeight + 12 }}>
-          <IconButton
-            label="Scroll to latest"
-            icon="arrow.down"
-            variant="filled"
-            onPress={() => {
-              atEnd.current = true
-              scrollToEnd()
-            }}
-            style={{ backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, boxShadow: `0 4px 12px ${alpha('#000000', 0.15)}` }}
-          />
-        </Animated.View>
+        <KeyboardStickyView offset={{ opened: insets.bottom }} style={{ position: 'absolute', alignSelf: 'center', bottom: composerHeight + 10 }}>
+          <Animated.View entering={FadeIn} exiting={FadeOut}>
+            <IconButton
+              label="Scroll to latest"
+              icon="arrow.down"
+              variant="filled"
+              onPress={() => {
+                atEnd.current = true
+                scrollToEnd()
+              }}
+              style={{ backgroundColor: c.bg, borderWidth: 1, borderColor: c.border, boxShadow: `0 4px 12px ${alpha('#000000', 0.15)}` }}
+            />
+          </Animated.View>
+        </KeyboardStickyView>
       ) : null}
 
       <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }} style={{ position: 'absolute', left: 0, right: 0, bottom: 0 }}>
@@ -447,7 +440,8 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
             convKey={id}
             busy={busy}
             online={online}
-            modelNames={modelNames}
+            searchDefault={searchDefault}
+            keyboardVisible={keyboardVisible}
             onReady={(h) => (composer.current = h)}
             onSend={(text, files) => void send(text, files)}
             onStop={() => void runtime().stop(id)}

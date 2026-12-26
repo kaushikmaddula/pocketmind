@@ -13,13 +13,14 @@ import { Banner, EmptyState, ErrorState, LoadingState } from '@/components/state
 import { AppText } from '@/components/text'
 import { toast } from '@/components/toast'
 import { ago, isActive, STATUS_LABEL, TASK_ICON, usd } from '@/features/tasks/format'
-import { getClient } from '@/state/connection'
+import { getClient, useConnection } from '@/state/connection'
 import { radius, useTheme } from '@/theme'
 
 /** Background work the Brain is doing (research, agents, schedules): watch, open, cancel. */
 export default function TasksScreen() {
   const { c } = useTheme()
   const qc = useQueryClient()
+  const canResearch = useConnection((s) => s.me?.features.includes('research') === true)
   const [tab, setTab] = useState<'active' | 'done'>('active')
   const tasks = useQuery({
     queryKey: queryKeys.tasks,
@@ -31,11 +32,11 @@ export default function TasksScreen() {
   const start = () =>
     showMenu(
       [
-        { label: 'Quick research (≈3 sources)', onPress: () => ask('quick') },
-        { label: 'Standard research (≈8 sources)', onPress: () => ask('standard') },
-        { label: 'Deep research (20+ sources)', onPress: () => ask('deep') },
+        { label: 'Quick research', onPress: () => ask('quick') },
+        { label: 'Standard research', onPress: () => ask('standard') },
+        { label: 'Deep research', onPress: () => ask('deep') },
       ],
-      { title: 'New background task', message: 'It keeps running when you close the app. You get the result here.' },
+      { title: 'New background task', message: 'Search terms go to Exa. Deeper research can take longer and cost more. Results appear in Tasks.' },
     )
   const ask = (depth: 'quick' | 'standard' | 'deep') =>
     prompt('What should it research?', '', async (text) => {
@@ -50,7 +51,7 @@ export default function TasksScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Tasks', headerRight: () => <IconButton label="New task" icon="plus" onPress={start} /> }} />
+      <Stack.Screen options={{ title: 'Tasks', headerRight: canResearch ? () => <IconButton label="New research task" icon="plus" onPress={start} /> : undefined }} />
       {tasks.data === undefined ? (
         tasks.error ? (
           <ErrorState error={tasks.error} onRetry={() => void tasks.refetch()} />
@@ -80,7 +81,14 @@ export default function TasksScreen() {
           }
           ListEmptyComponent={
             tab === 'active' ? (
-              <EmptyState icon="tray" title="Nothing running" text="Start a research task, or ask in a chat for something that takes a while." action={<Button label="New research task" icon="plus" onPress={start} />} />
+              <EmptyState
+                icon="tray"
+                title="Nothing running"
+                text={canResearch
+                  ? 'Research keeps running when you leave the app. Come back here for the report.'
+                  : 'Background work appears here. This Brain does not have Exa research enabled.'}
+                action={canResearch ? <Button label="New research task" icon="plus" onPress={start} /> : undefined}
+              />
             ) : (
               <EmptyState icon="checkmark.circle" title="No finished tasks yet" />
             )

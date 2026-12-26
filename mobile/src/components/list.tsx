@@ -54,7 +54,7 @@ export interface ListRowProps {
   numberOfLines?: number
 }
 
-export function ListRow({ icon, emoji, label, description, detail, trailing, onPress, onLongPress, chevron, danger, disabled, accessibilityHint, accessibilityLabel, numberOfLines = 1 }: ListRowProps) {
+export function ListRow({ icon, emoji, label, description, detail, trailing, onPress, onLongPress, chevron, danger, disabled, accessibilityHint, accessibilityLabel, numberOfLines = 2 }: ListRowProps) {
   const { c } = useTheme()
   const interactive = !!onPress && !disabled
   const body = (
@@ -79,7 +79,7 @@ export function ListRow({ icon, emoji, label, description, detail, trailing, onP
         ) : null}
       </View>
       {detail ? (
-        <AppText variant="callout" color="muted" numberOfLines={1} style={{ maxWidth: '45%', flexShrink: 1 }}>
+        <AppText variant="callout" color="muted" numberOfLines={1} style={{ maxWidth: '42%', flexShrink: 1 }}>
           {detail}
         </AppText>
       ) : null}

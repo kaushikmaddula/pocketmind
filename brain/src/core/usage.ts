@@ -9,6 +9,8 @@ export interface Ledger {
   charge(feature: string, model: string, usage: Usage): void
   /** throws budget_exceeded when a cap is already reached (call before spending) */
   check(): void
+  /** Reserve estimated tool spend before concurrent external calls. Release after settlement. */
+  reserve(usd: number): () => void
   /** cost so far of this run */
   readonly spent: number
 }
@@ -29,12 +31,16 @@ function overMessage(budget: BrainSettings['budget'], t: { today: number; month:
   return undefined
 }
 
+// Concurrent agents can start several calls before any one charge reaches SQLite.
+const pendingTools = new WeakMap<Db, number>()
+
 /**
  * One ledger per run (per-task cap applies) or for route-level background work (`runId` undefined → no per-task cap).
  * The usage row is always written before the cap check, so spend is never lost.
  */
 export function createLedger(db: Db, settings: () => BrainSettings, runId: Id | undefined, now: () => number = Date.now): Ledger {
   let spent = 0
+  let pending = 0
   const counted = new WeakSet<Usage>()
   return {
     get spent() {
@@ -67,6 +73,24 @@ export function createLedger(db: Db, settings: () => BrainSettings, runId: Id | 
       const b = s.budget
       if (t.today > b.dailyUsd || t.month > b.monthlyUsd || (runId && spent > b.perTaskUsd)) {
         throw new BrainError('budget_exceeded', overMessage(b, t, runId ? spent : undefined) ?? 'Budget reached', false, 402)
+      }
+    },
+    reserve(usd) {
+      const s = settings()
+      const t = totals(db, s.timezone, now())
+      const all = pendingTools.get(db) ?? 0
+      if (t.today + all + usd > s.budget.dailyUsd || t.month + all + usd > s.budget.monthlyUsd ||
+          (runId && spent + pending + usd > s.budget.perTaskUsd)) {
+        throw new BrainError('budget_exceeded', 'Not enough budget left for Exa.', false, 402)
+      }
+      pendingTools.set(db, all + usd)
+      pending += usd
+      let released = false
+      return () => {
+        if (released) return
+        released = true
+        pending -= usd
+        pendingTools.set(db, Math.max(0, (pendingTools.get(db) ?? 0) - usd))
       }
     },
     check() {

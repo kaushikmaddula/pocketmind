@@ -1,6 +1,8 @@
 /** planTurn: route the turn, pick memories, and assemble the system messages. */
+import { COUNCIL_UNAVAILABLE, GENERATION_MODEL } from '../core/generation'
 import type { Memory } from '../../../shared/protocol'
 import { BrainError, type RunContext, type TurnInput, type TurnPlan } from '../contracts'
+import { eligibleQuery } from '../core/web'
 import { planWithGraph } from './turn-graph'
 import { embedSafe } from './memory/embed'
 import { MEMORY_BUDGET_TOKENS, retrieve } from './memory/retrieve'
@@ -42,17 +44,13 @@ async function recallMemories(input: TurnInput, ctx: RunContext): Promise<Memory
   return memories
 }
 
-/** Adjusts the route to what the chosen model can do (reasoning support, image input). */
-async function fitModel(route: RouteDecision, input: TurnInput, ctx: RunContext): Promise<RouteDecision> {
+/** Only request reasoning when the provider supports it. */
+async function fitModel(route: RouteDecision, ctx: RunContext): Promise<RouteDecision> {
   try {
     const info = await ctx.models.getModel(route.model)
     if (!info) return route
     const out = { ...route }
     if (out.reasoning && !info.supportsReasoning) delete out.reasoning
-    const explicit = input.options.model && input.options.model !== 'auto'
-    if (!explicit && input.attachments?.some((a) => a.kind === 'image') && !info.inputModalities.includes('image')) {
-      out.model = ctx.settings().routing.vision
-    }
     return out
   } catch {
     return route
@@ -60,6 +58,7 @@ async function fitModel(route: RouteDecision, input: TurnInput, ctx: RunContext)
 }
 
 export async function planTurn(input: TurnInput, ctx: RunContext): Promise<TurnPlan> {
+  if (input.options.council?.length) throw new BrainError('bad_request', COUNCIL_UNAVAILABLE, false, 400)
   const s = ctx.settings()
   const now = ctx.now()
   const memoryAllowed = !ctx.incognito && !ctx.memoryDisabled && s.memoryEnabled && input.assistant?.memory !== false
@@ -69,13 +68,17 @@ export async function planTurn(input: TurnInput, ctx: RunContext): Promise<TurnP
     return true
   })
 
-  if (!ctx.incognito && !ctx.memoryDisabled && !input.options.projectId && isInterviewConversation(ctx, input.conversationId)) return interviewPlan(input, ctx, available)
+  if (!ctx.incognito && !ctx.memoryDisabled && !input.options.projectId && isInterviewConversation(ctx, input.conversationId)) {
+    // The answer to an onboarding question may look like a public search term.
+    ctx.webOff = true
+    return interviewPlan(ctx, available)
+  }
 
   const o = input.options
   if (o.research && o.webSearch !== 'off' && !available.includes('web_search')) {
     throw new BrainError('provider_error', 'Research needs Exa. Enable search in this assistant and configure EXA_API_KEY on the Brain.', false, 503)
   }
-  const trivial = isTrivial(input.userText) && !input.attachments?.length && !o.research && !o.council?.length && !o.verify && o.webSearch !== 'on'
+  const trivial = isTrivial(input.userText) && !input.attachments?.length && !o.research && !o.verify && o.webSearch !== 'on'
   const personal = memoryAllowed && !o.projectId
   return planWithGraph(ctx, {
     recallAllowed: memoryAllowed && !trivial,
@@ -83,7 +86,11 @@ export async function planTurn(input: TurnInput, ctx: RunContext): Promise<TurnP
     async route() {
       const raw = trivial ? trivialRoute(input, s)
         : mapRoute(input, (await classify(input, ctx)).classification, { settings: s, available, incognito: !memoryAllowed })
-      return fitModel(raw, input, ctx)
+      if (raw.delegate === 'research' && !o.research && (input.attachments?.length || !eligibleQuery(ctx, input.userText))) {
+        delete raw.delegate
+        raw.reason = 'Kept this request out of public search'
+      }
+      return fitModel(raw, ctx)
     },
     assemble: (route, memories) => assemblePlan(input, ctx, route, memories, personal, now),
   })
@@ -118,17 +125,14 @@ function assemblePlan(input: TurnInput, ctx: RunContext, route: RouteDecision, m
   if (route.reasoning) plan.reasoning = route.reasoning
   if (route.plugins) plan.plugins = route.plugins
   if (route.delegate) plan.delegate = route.delegate
-  if (route.council) plan.council = route.council
   return plan
 }
 
-function interviewPlan(input: TurnInput, ctx: RunContext, available: string[]): TurnPlan {
+function interviewPlan(ctx: RunContext, available: string[]): TurnPlan {
   const s = ctx.settings()
-  const explicit = input.options.model && input.options.model !== 'auto' ? input.options.model : undefined
-  const model = explicit ?? s.routing.chat
   return {
-    model,
-    fallbacks: [s.routing.quick].filter((m) => m && m !== model),
+    model: GENERATION_MODEL,
+    fallbacks: [],
     effort: 'balanced',
     system: buildSystemMessages({ now: ctx.now(), settings: promptSettings(s), profile: getProfile(ctx), persona: INTERVIEW_PERSONA }),
     tools: ['update_profile', 'remember'].filter((t) => available.includes(t)),

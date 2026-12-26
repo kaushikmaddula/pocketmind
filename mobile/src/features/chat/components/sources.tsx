@@ -44,7 +44,7 @@ export function Sources({ citations }: { citations: Citation[] }) {
         <IconButton label="Copy source links" icon="doc.on.doc" iconSize={16} onPress={copyAll} />
         <IconButton label={expanded ? 'Show compact sources' : 'Show full sources'} icon={expanded ? 'rectangle.compress.vertical' : 'list.bullet'} iconSize={18} accessibilityState={{ expanded }} onPress={() => setExpanded(!expanded)} />
       </View>
-      <ScrollView horizontal={!expanded} scrollEnabled={!expanded} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" horizontal={!expanded} scrollEnabled={!expanded} showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 8 }}>
         {listed.map((cit) => {
           const host = hostOf(cit.url)
           return (

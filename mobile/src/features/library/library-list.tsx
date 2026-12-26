@@ -31,6 +31,7 @@ export function LibraryList({ projectId, header }: { projectId?: string; header?
     refetchInterval: (q) => ((q.state.data as LibraryItem[] | undefined)?.some((i) => i.status === 'processing') ? 3000 : false),
   })
   const [note, setNote] = useState<{ title: string; text: string } | null>(null)
+  const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
 
   const add = async (create: () => Promise<LibraryItem>) => {
@@ -86,9 +87,12 @@ export function LibraryList({ projectId, header }: { projectId?: string; header?
         })
     })
 
+  const term = filter.trim().toLocaleLowerCase()
+  const visible = (items.data ?? []).filter((item) => !term || [item.title, item.summary, item.kind].some(v => v?.toLocaleLowerCase().includes(term)))
   return (
     <View style={{ gap: 10 }}>
       {header}
+      {items.data?.length ? <TextField value={filter} onChangeText={setFilter} placeholder="Search titles and summaries" accessibilityLabel="Search library" autoCorrect={false} clearButtonMode="while-editing" returnKeyType="search" leading={<Icon name="magnifyingglass" size={18} color={c.muted} />} /> : null}
       <Button label="Add to library" icon="plus" loading={busy} onPress={addMenu} />
       {note ? (
         <View style={{ padding: 12, gap: 10, borderRadius: radius.lg, backgroundColor: c.surface }}>
@@ -117,7 +121,8 @@ export function LibraryList({ projectId, header }: { projectId?: string; header?
       ) : (
         <>
           {items.error ? <Banner text={`Couldn't refresh. ${errorCopy(items.error)}`} actionLabel="Retry" onAction={() => void items.refetch()} /> : null}
-          {items.data.map((item) => (
+          {!visible.length ? <EmptyState icon="magnifyingglass" title="No matches" text="Try another title or keyword." action={<Button variant="secondary" label="Clear search" onPress={() => setFilter('')} />} /> : null}
+          {visible.map((item) => (
             <Pressable
               key={item.id}
               accessibilityRole="button"

@@ -1,4 +1,5 @@
 import { DatePicker, Host } from '@expo/ui/swift-ui'
+import { labelsHidden } from '@expo/ui/swift-ui/modifiers'
 import * as Haptics from 'expo-haptics'
 import { View } from 'react-native'
 import { useTheme } from '@/theme'
@@ -11,7 +12,7 @@ export function TimePicker({ hour, minute, onChange, label }: { hour: number; mi
   const selection = new Date(2026, 0, 1, hour, minute, 0, 0)
   return (
     <Host matchContents colorScheme={dark ? 'dark' : 'light'}>
-      <DatePicker title={label} selection={selection} displayedComponents={['hourAndMinute']} onDateChange={(d) => onChange(d.getHours(), d.getMinutes())} />
+      <DatePicker modifiers={[labelsHidden()]} title={label} selection={selection} displayedComponents={['hourAndMinute']} onDateChange={(d) => onChange(d.getHours(), d.getMinutes())} />
     </Host>
   )
 }

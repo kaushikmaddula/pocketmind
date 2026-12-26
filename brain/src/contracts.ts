@@ -5,7 +5,7 @@
  *                                      OpenRouter ModelClient, generic agent loop, conversations, attachments,
  *                                      models catalog, usage + budget, timers, push, import.
  *   harness/     (brain-harness agent) Prompt assembly, profile + interview, memory (typed, embeddings, extraction,
- *                                      curator), router, verification, council judge, style card, feedback, evals.
+ *                                      curator), router, verification, style card, feedback, evals.
  *   tools/       (brain-tools agent)   Built-in tools: web search/fetch, code, chat search, library, images, artifacts…
  *   agents/      (brain-agents agent)  Subagents, deep research, tasks, approvals, device actions, schedules,
  *                                      briefing, watchers, weekly review, assistants/projects CRUD.
@@ -41,7 +41,7 @@ import type {
 
 export interface Env {
   BRAIN: DurableObjectNamespace
-  /** Workers AI: embeddings (@cf/baai/bge-m3), cheap vision/OCR fallbacks */
+  /** Workers AI is used only for embeddings (@cf/baai/bge-m3) */
   AI: Ai
   /** attachments, library files, generated images (falls back to SQLite blobs if R2 isn't enabled) */
   FILES?: R2Bucket
@@ -135,9 +135,9 @@ export interface ModelRequest {
   reasoning?: { effort?: 'minimal' | 'low' | 'medium' | 'high'; exclude?: boolean; maxTokens?: number }
   maxTokens?: number
   temperature?: number
-  /** OpenRouter plugins, e.g. [{ id: 'web', max_results: 5 }] */
+  /** Legacy field. Provider plugins are rejected by the single-model client. */
   plugins?: Record<string, unknown>[]
-  /** fallback models tried by OpenRouter if the first fails */
+  /** Legacy field. The client never sends model fallbacks. */
   fallbacks?: string[]
   /** JSON schema for structured output (json()) */
   responseSchema?: { name: string; schema: JsonSchema }
@@ -258,6 +258,11 @@ export interface RunContext {
   projectId?: Id
   memoryDisabled?: boolean
   assistantTools?: string[]
+  webOff?: boolean
+  hasAttachments?: boolean
+  /** Ephemeral, shared only within one turn and its child agents. Never persisted. */
+  webSession?: { query: string; results: Map<string, Promise<ToolResult>>; urls: Set<string> }
+  reserveCost?(estimateUsd: number): () => void
   waitUntil?(p: Promise<unknown>): void
   /** abort when the owner presses stop / cancels the task */
   signal: AbortSignal
@@ -287,6 +292,9 @@ export type ToolContext = RunContext
 // ───────────────────────────── Agent loop (core) ─────────────────────────────
 
 export interface LoopOptions {
+  /** Only the current user-authored request, never a model prompt, prior turn or attachment. */
+  onlineQuery?: string
+  webOff?: boolean
   model: string
   messages: ChatMessage[]
   tools: Tool[]
@@ -440,7 +448,7 @@ export interface AgentsHooks {
   getAssistant?(db: Db, id: Id): Assistant | undefined
   getProject?(db: Db, id: Id): Project | undefined
   runAgent(spec: AgentSpec, ctx: RunContext): Promise<AgentResult>
-  /** handles TurnPlan.delegate (research / council) inside a chat turn; streams via ctx.emit */
+  /** Streams research via ctx.emit. Returns an error for legacy Council turns. */
   runDelegated(input: TurnInput, plan: TurnPlan, ctx: RunContext): Promise<LoopResult>
 }
 
@@ -448,6 +456,7 @@ export interface AgentsHooks {
 
 export interface RouteContext {
   chargeUsage?: RunContext['chargeUsage']
+  reserveCost?: RunContext['reserveCost']
   env: Env
   db: Db
   kv(namespace: string): Kv

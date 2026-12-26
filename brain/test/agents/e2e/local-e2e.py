@@ -2,9 +2,9 @@
 End-to-end proof of the agents + connectors modules against a local Brain (real core, harness, tools; real models).
 
     cd brain && npx wrangler dev --port 8790          # .dev.vars: OPENROUTER_API_KEY, OWNER_TOKEN, SECRETS_KEY, PUBLIC_URL
-    python3 test/agents/e2e/local-e2e.py [setup|cockpit|research|council|task|schedule|approval|usage|all]
+    python3 test/agents/e2e/local-e2e.py [setup|cockpit|research|verify|task|schedule|approval|usage|all]
 
-Switches the local Brain to cheap models first. Reads OWNER_TOKEN from brain/.dev.vars, the GitHub token from the gh CLI
+Sets a test budget first. Reads OWNER_TOKEN from brain/.dev.vars, the GitHub token from the gh CLI
 and the Vercel token from the Vercel CLI (local only). Prints trimmed real outputs; never prints secrets.
 Costs roughly $0.30 for "all" (web search dominates). Never run against the deployed Brain.
 """
@@ -74,21 +74,13 @@ def show(title, obj):
     print(obj if isinstance(obj, str) else json.dumps(obj, indent=2, ensure_ascii=False)[:6000])
 
 
-CHEAP = {
-    'routing': {
-        'chat': 'anthropic/claude-haiku-5.5', 'quick': 'anthropic/claude-haiku-5.5', 'coding': 'anthropic/claude-haiku-5.5',
-        'research': 'google/gemini-2.5-flash-lite', 'writing': 'anthropic/claude-haiku-5.5', 'analysis': 'anthropic/claude-haiku-5.5',
-        'vision': 'google/gemini-2.5-flash-lite', 'image': 'google/gemini-2.5-flash-image', 'math': 'anthropic/claude-haiku-5.5',
-        'planning': 'google/gemini-2.5-flash-lite',
-    },
-    'helperModel': 'google/gemini-2.5-flash-lite',
-    'criticModel': 'openai/gpt-5-mini',
+TEST_SETTINGS = {
     'budget': {'dailyUsd': 2, 'monthlyUsd': 20, 'perTaskUsd': 0.5},
 }
 
 if STEP in ('all', 'setup'):
-    s, body = req('PATCH', '/v1/settings', CHEAP)
-    show('PATCH /v1/settings (cheap models for the proof)', {'status': s, 'routing.chat': body.get('routing', {}).get('chat') if isinstance(body, dict) else body})
+    s, body = req('PATCH', '/v1/settings', TEST_SETTINGS)
+    show('PATCH /v1/settings (test budget)', {'status': s, 'routing.chat': body.get('routing', {}).get('chat') if isinstance(body, dict) else body})
     s, body = req('GET', '/v1/assistants')
     show('GET /v1/assistants', {'status': s, 'names': [a['name'] for a in body['assistants']]})
     gh = subprocess.check_output(['gh', 'auth', 'token']).decode().strip()
@@ -109,10 +101,10 @@ if STEP in ('all', 'research'):
     ev = sse('POST', '/v1/chat', {'text': 'Do a deep research report with sources: what are the current (2026) monthly prices of ACT Fibernet vs Airtel Xstream Fiber 300 Mbps plans in Hyderabad, and which is better value?', 'options': {'effort': 'deep'}})
     show(f'CHAT research turn ({int(time.time()-t0)}s)', summarize(ev))
 
-if STEP in ('all', 'council'):
+if STEP in ('all', 'verify'):
     t0 = time.time()
-    ev = sse('POST', '/v1/chat', {'text': 'In under 100 words: should a solo developer in India host a side project on Cloudflare Workers or Vercel?', 'options': {'council': ['google/gemini-2.5-flash-lite', 'deepseek/deepseek-v4-flash', 'openai/gpt-5-mini']}})
-    show(f'CHAT council turn ({int(time.time()-t0)}s)', summarize(ev))
+    ev = sse('POST', '/v1/chat', {'text': 'In under 100 words: should a solo developer in India host a side project on Cloudflare Workers or Vercel?', 'options': {'verify': True}})
+    show(f'CHAT Verify turn ({int(time.time()-t0)}s)', summarize(ev))
 
 if STEP in ('all', 'task'):
     s, task = req('POST', '/v1/tasks', {'kind': 'research', 'prompt': 'What is the current price of the Raspberry Pi 5 8GB in India (INR) at official resellers?', 'depth': 'quick'})

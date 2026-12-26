@@ -12,7 +12,7 @@ import { onDeviceAvailability } from '@/native/onDevice'
 import { useTheme } from '@/theme'
 
 const highlights = [
-  ['bubble.left.and.bubble.right', 'Ask a question', 'Use OpenRouter to chat or compare models.'],
+  ['bubble.left.and.bubble.right', 'Ask a question', 'Chat with DeepSeek Flash through OpenRouter.'],
   ['doc.text.magnifyingglass', 'Check the sources', 'Research with Exa and open the original pages.'],
   ['brain.head.profile', 'Choose what stays', 'Save a preference, limit it to a project or turn memory off.'],
 ] as const

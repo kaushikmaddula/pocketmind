@@ -3,6 +3,7 @@
  * Kinds: prompt (run + notify), watch (run, check a condition, notify once per new match), briefing, review.
  * Every run is recorded as a Task, so it shows in the Tasks inbox with its steps and cost.
  */
+import { GENERATION_MODEL } from '../core/generation'
 import type { BrainSettings, Schedule, TaskKind } from '../../../shared/protocol'
 import type { Id } from '../../../shared/protocol'
 import type { Db, Route, RouteContext, RunContext, SqlValue } from '../contracts'
@@ -321,15 +322,15 @@ async function runWatch(ctx: RunContext, s: Schedule): Promise<TaskOutput> {
       maxSteps: 8,
     },
     ctx,
-    { title: `Checking: ${s.title}` },
+    { title: `Checking: ${s.title}`, publicQuery: s.prompt },
   )
   if (observe.stopped === 'error') throw new Error(observe.text)
   const settings = ctx.settings()
-  const check = ctx.step('check', 'Is the condition met?', { model: settings.helperModel })
+  const check = ctx.step('check', 'Is the condition met?', { model: GENERATION_MODEL })
   let verdict: WatchVerdict
   try {
     verdict = await ctx.models.json<WatchVerdict>({
-      model: settings.helperModel || settings.criticModel,
+      model: GENERATION_MODEL,
       feature: 'watch',
       maxTokens: 400,
       signal: ctx.signal,

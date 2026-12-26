@@ -17,6 +17,7 @@ import { queryClient, queryKeys } from '@/api/queries'
 import { applyStreamEvent, newTurn, type Turn } from '@/api/reducer'
 import type { StreamEvent, UploadFile } from '@/api/transport'
 import { getCache, type QueuedSend } from '@/cache/db'
+import { FLASH_MODEL } from '@/features/models/flash'
 import { useDeviceActions } from '@/features/device-actions/store'
 import { saveExtras } from './message-extras'
 import { newId } from '@/lib/id'
@@ -194,7 +195,10 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
           }))
         }
         patch(key, { phase: 'sending', error: undefined })
-        const req: ChatRequest = { ...entry0.request, attachmentIds: attachmentIds.length ? attachmentIds : undefined }
+        // A queued request can predate the single-model release. Keep its original privacy choices.
+        const options = { ...entry0.request.options, model: FLASH_MODEL }
+        delete options.council
+        const req: ChatRequest = { ...entry0.request, options, attachmentIds: attachmentIds.length ? attachmentIds : undefined }
         stream = client().chat(req, controller.signal)
       }
 

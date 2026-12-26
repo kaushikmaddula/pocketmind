@@ -1,16 +1,14 @@
 /**
- * Subagent role presets. Each role gets a sharp brief, a default tool set, a model slot from settings.routing,
+ * Subagent role presets. Each role gets a sharp brief, a default tool set,
  * and a step + dollar budget. Subagents report to the orchestrator (not the owner), so prompts forbid chit-chat.
  */
-import type { BrainSettings, TaskType } from '../../../shared/protocol'
+import type { BrainSettings } from '../../../shared/protocol'
 import type { AgentRole, Tool } from '../contracts'
 import { formatLocal, safeTz } from './lib/time'
 
 export interface RolePreset {
   role: AgentRole
   label: string
-  /** routing slot used when the spec has no model; 'critic' = settings.criticModel */
-  slot: TaskType | 'critic'
   brief: string
   /** tool names; a trailing * matches a prefix (e.g. "github_*") */
   tools: string[]
@@ -48,7 +46,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   researcher: {
     role: 'researcher',
     label: 'Researcher',
-    slot: 'research',
     tools: ['web_search', 'web_fetch', 'get_time'],
     maxSteps: 6,
     budgetUsd: 0.08,
@@ -68,7 +65,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   writer: {
     role: 'writer',
     label: 'Writer',
-    slot: 'writing',
     tools: [],
     maxSteps: 2,
     budgetUsd: 0.15,
@@ -82,7 +78,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   critic: {
     role: 'critic',
     label: 'Critic',
-    slot: 'critic',
     tools: ['web_search', 'web_fetch', 'run_code'],
     maxSteps: 4,
     budgetUsd: 0.06,
@@ -95,7 +90,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   coder: {
     role: 'coder',
     label: 'Coder',
-    slot: 'coding',
     tools: ['run_code', 'web_search', 'web_fetch', 'create_artifact', 'update_artifact', 'github_read_file', 'github_repos'],
     maxSteps: 12,
     budgetUsd: 0.3,
@@ -108,7 +102,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   analyst: {
     role: 'analyst',
     label: 'Analyst',
-    slot: 'analysis',
     tools: ['run_code', 'read_attachment', 'read_library_item', 'search_library', 'convert_currency', 'create_artifact'],
     maxSteps: 10,
     budgetUsd: 0.25,
@@ -121,7 +114,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   planner: {
     role: 'planner',
     label: 'Planner',
-    slot: 'planning',
     tools: ['get_time', 'list_tasks', 'search_chats', 'recall_memory'],
     maxSteps: 3,
     budgetUsd: 0.05,
@@ -133,7 +125,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   operator: {
     role: 'operator',
     label: 'Operator',
-    slot: 'chat',
     tools: [...CONNECTOR_TOOLS, ...DEVICE_TOOLS, 'web_fetch', 'get_time'],
     maxSteps: 10,
     budgetUsd: 0.2,
@@ -146,7 +137,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   shopper: {
     role: 'shopper',
     label: 'Shopper',
-    slot: 'research',
     tools: ['web_search', 'web_fetch', 'convert_currency', 'get_time'],
     maxSteps: 8,
     budgetUsd: 0.12,
@@ -159,7 +149,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   tutor: {
     role: 'tutor',
     label: 'Tutor',
-    slot: 'chat',
     tools: ['web_search', 'run_code'],
     maxSteps: 4,
     budgetUsd: 0.05,
@@ -171,7 +160,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
   custom: {
     role: 'custom',
     label: 'Agent',
-    slot: 'chat',
     tools: ['web_search', 'web_fetch', 'run_code', 'get_time', 'weather', 'convert_currency', 'recall_memory', 'search_library', 'read_library_item'],
     maxSteps: 10,
     budgetUsd: 0.2,
@@ -181,12 +169,6 @@ export const ROLES: Record<AgentRole, RolePreset> = {
 
 export function isRole(x: unknown): x is AgentRole {
   return typeof x === 'string' && Object.prototype.hasOwnProperty.call(ROLES, x)
-}
-
-export function modelForRole(role: AgentRole, s: BrainSettings): string {
-  const slot = ROLES[role].slot
-  if (slot === 'critic') return s.criticModel || s.routing.chat
-  return s.routing[slot] || s.routing.chat
 }
 
 /** Owner context every subagent gets (time, place conventions). */

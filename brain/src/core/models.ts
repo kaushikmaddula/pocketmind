@@ -2,6 +2,7 @@
  * ModelClient over OpenRouter chat completions (streaming, tools, reasoning, citations, images, real cost) plus
  * Workers AI embeddings and a cached model catalog. Streaming parsing follows the v1 web app's proven logic.
  */
+import { GENERATION_MODEL } from './generation'
 import type { Citation, ModelInfo, Usage } from '../../../shared/protocol'
 import {
   BrainError,
@@ -228,6 +229,9 @@ export function toWireMessages(messages: ChatMessage[]): Json[] {
   return out
 }
 
+// A schema retry is safe only when the provider can still serve the requested model.
+class ModelPolicyError extends BrainError {}
+
 // ───────────── client ─────────────
 
 export class OpenRouterClient implements ModelClient {
@@ -248,17 +252,21 @@ export class OpenRouterClient implements ModelClient {
 
   async buildBody(req: ModelRequest): Promise<Json> {
     if (selfSearching(req.model) || req.plugins?.some((plugin) => plugin.id === 'web')) {
-      throw new BrainError('bad_request', 'Choose a chat model without built-in search. Web research runs through Exa only.', false, 400)
+      throw new BrainError('bad_request', 'Built-in model search is disabled. Web research runs through Exa only.', false, 400)
     }
-    const info = await this.getModel(req.model).catch(() => undefined)
+    // Public requests are normalized before planning. Reject a missed internal override here,
+    // and disallow plugins or raw file parts that could implicitly invoke another model.
+    if (req.model !== GENERATION_MODEL) throw new ModelPolicyError('model_unavailable', 'Only DeepSeek V4.1 Flash is enabled.', false, 400)
+    if (req.plugins?.length || req.messages.some((m) => Array.isArray(m.content) && m.content.some((part) => part.type === 'file'))) {
+      throw new BrainError('bad_request', 'This request requires an unsupported provider extension.', false, 400)
+    }
+    const info = await this.getModel(GENERATION_MODEL).catch(() => undefined)
     const body: Json = {
-      model: req.model,
+      model: GENERATION_MODEL,
       messages: toWireMessages(req.messages),
       stream: true,
       usage: { include: true },
     }
-    const fallbacks = (req.fallbacks ?? []).filter((m) => m && m !== req.model && !selfSearching(m))
-    if (fallbacks.length) body.models = [req.model, ...fallbacks].slice(0, 4)
     if (req.tools?.length) {
       body.tools = req.tools
       if (req.toolChoice) body.tool_choice = req.toolChoice
@@ -273,16 +281,12 @@ export class OpenRouterClient implements ModelClient {
     if (req.maxTokens) body.max_tokens = req.maxTokens
     // Reasoning models reject or ignore temperature.
     if (req.temperature !== undefined && !info?.supportsReasoning) body.temperature = req.temperature
-    if (req.plugins?.length) body.plugins = req.plugins
     if (req.responseSchema) {
       body.response_format = {
         type: 'json_schema',
         json_schema: { name: req.responseSchema.name, strict: true, schema: req.responseSchema.schema },
       }
       body.provider = { require_parameters: true }
-    }
-    if (info?.outputModalities.includes('image')) {
-      body.modalities = info.outputModalities.includes('text') ? ['image', 'text'] : ['image']
     }
     return body
   }
@@ -342,7 +346,7 @@ export class OpenRouterClient implements ModelClient {
       const details: Json[] = []
       let usage: { usage: Usage; hasCost: boolean } | undefined
       let finish: string | undefined
-      let model = req.model
+      const model = GENERATION_MODEL
       let emittedContent = false
 
       const events = readSSE(res.body, () => watch.touch())
@@ -360,7 +364,9 @@ export class OpenRouterClient implements ModelClient {
         const chunk = parseJson(data)
         if (!isObj(chunk)) continue
         if (chunk.error !== undefined && chunk.error !== null) throw providerFailure(undefined, parseErrorBody(chunk))
-        if (typeof chunk.model === 'string') model = chunk.model
+        if (chunk.model != null && chunk.model !== GENERATION_MODEL) {
+          throw new ModelPolicyError('model_unavailable', 'The provider returned a different model. This response was stopped.', false, 502)
+        }
         const choice = Array.isArray(chunk.choices) && isObj(chunk.choices[0]) ? chunk.choices[0] : undefined
         const delta = choice ? (isObj(choice.delta) ? choice.delta : isObj(choice.message) ? choice.message : undefined) : undefined
         if (delta) {
@@ -446,7 +452,7 @@ export class OpenRouterClient implements ModelClient {
       citations: [],
       images: [],
       usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 },
-      model: req.model,
+      model: GENERATION_MODEL,
       finishReason: 'stop',
     }
     let reasoning = ''
@@ -504,8 +510,9 @@ export class OpenRouterClient implements ModelClient {
     const now = Date.now()
     if (this.memCatalog && now - this.memCatalog.at < CATALOG_TTL_MS) return this.memCatalog.models
     const cached = this.opts.kv?.get<{ at: number; models: ModelInfo[] }>('catalog')
-    if (cached && now - cached.at < CATALOG_TTL_MS) {
-      this.memCatalog = { ...cached, models: cached.models.filter((m) => !selfSearching(m.id)) }
+    const pinned = cached?.models.find((m) => m.id === GENERATION_MODEL)
+    if (cached && pinned && now - cached.at < CATALOG_TTL_MS) {
+      this.memCatalog = { at: cached.at, models: [pinned] }
       return this.memCatalog.models
     }
     this.catalogPromise ??= this.fetchCatalog()
@@ -515,7 +522,7 @@ export class OpenRouterClient implements ModelClient {
         return models
       })
       .catch((err) => {
-        if (cached) return cached.models.filter((m) => !selfSearching(m.id))
+        if (pinned) return [pinned]
         throw err
       })
       .finally(() => {
@@ -533,20 +540,13 @@ export class OpenRouterClient implements ModelClient {
     }
     if (!res.ok) throw await readFailure(res)
     const body = (await res.json()) as { data?: unknown[] }
-    const seen = new Set<string>()
-    const out: ModelInfo[] = []
-    for (const raw of body.data ?? []) {
-      if (!isObj(raw) || typeof raw.id !== 'string' || seen.has(raw.id)) continue
-      const m = toModelInfo(raw as unknown as RawModel)
-      if (m) {
-        seen.add(m.id)
-        out.push(m)
-      }
-    }
-    return out
+    const raw = body.data?.find((m) => isObj(m) && m.id === GENERATION_MODEL)
+    const info = raw ? toModelInfo(raw as RawModel) : undefined
+    return info ? [info] : []
   }
 
   async getModel(id: string): Promise<ModelInfo | undefined> {
+    if (id !== GENERATION_MODEL) return undefined
     return (await this.catalog()).find((m) => m.id === id)
   }
 }
@@ -562,7 +562,7 @@ export async function jsonWithRepair<T>(complete: (req: ModelRequest) => Promise
   try {
     first = await complete(req)
   } catch (err) {
-    if (!(err instanceof BrainError) || !['model_unavailable', 'provider_error'].includes(err.code) || err.status === 402 || err.retryable) throw err
+    if (err instanceof ModelPolicyError || !(err instanceof BrainError) || !['model_unavailable', 'provider_error'].includes(err.code) || err.status === 402 || err.retryable) throw err
     first = await complete(plainJsonRequest(req))
   }
   const parsed = parseLooseJson(first.text, req.responseSchema.schema)

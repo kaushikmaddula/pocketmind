@@ -27,6 +27,7 @@ export default function SourcesScreen() {
   const client = useClient()
   const cache = useQueryClient()
   const [text, setText] = useState('')
+  const [filters, setFilters] = useState(false)
   const [site, setSite] = useState('')
   const [range, setRange] = useState<Range>('any')
   const [result, setResult] = useState<{ query: string; results: SourceHit[] }>()
@@ -35,17 +36,32 @@ export default function SourcesScreen() {
   const [saved, setSaved] = useState<Record<string, 'saving' | 'saved'>>({})
   const request = useRef<AbortController | null>(null)
   useEffect(() => () => { request.current?.abort(); request.current = null }, [])
-  const search = async () => {
-    const query = text.trim()
+  const reset = () => { setResult(undefined); setError('') }
+  const search = async (submitted = text) => {
+    const query = submitted.trim()
     if (!query || request.current) return
     Keyboard.dismiss()
+    const trimmed = site.trim()
+    let domain: string | undefined
+    if (trimmed) {
+      try {
+        const url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : 'https://' + trimmed)
+        if (!url.hostname.includes('.') || url.username || url.password) throw new Error()
+        domain = url.hostname
+        setSite(domain)
+      } catch {
+        setError('Enter a public domain such as apple.com.')
+        setFilters(true)
+        return
+      }
+    }
     const job = new AbortController()
     request.current = job
     setBusy(true)
     setError('')
     setResult(undefined)
     try {
-      const response = await client.sources({ query, recency: range, site: site.trim() || undefined }, job.signal)
+      const response = await client.sources({ query, recency: range, site: domain }, job.signal)
       if (!job.signal.aborted) setResult({ query, results: response.results })
     } catch (e) {
       if (!job.signal.aborted) setError(errorCopy(e))
@@ -69,21 +85,29 @@ export default function SourcesScreen() {
   return (
     <Screen>
       <Stack.Screen options={{ title: 'Search with Exa' }} />
-      <View style={{ gap: 14 }}>
-        <TextField placeholder="What are you looking for?" accessibilityLabel="Public query" value={text} onChangeText={setText} editable={!busy} maxLength={1000} returnKeyType="search" onSubmitEditing={() => void search()} leading={<Icon name="magnifyingglass" color={c.muted} />} />
-        <TextField placeholder="Limit to a site (optional)" accessibilityLabel="Website domain" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={site} editable={!busy} onChangeText={setSite} maxLength={200} returnKeyType="search" onSubmitEditing={() => void search()} />
-        <Segmented label="Date published" options={ranges} value={range} onChange={(value) => { if (!busy) setRange(value) }} />
-        <Button block label={busy ? 'Cancel search' : 'Find sources'} disabled={!busy && !text.trim()} onPress={() => {
+      <View style={{ gap: 12 }}>
+        <TextField autoFocus clearButtonMode="while-editing" autoCorrect={false} autoCapitalize="none" placeholder="Search the web" accessibilityLabel="Public query" defaultValue="" onChangeText={v => { setText(v); reset() }} editable={!busy} maxLength={1000} returnKeyType="search" onSubmitEditing={e => void search(e.nativeEvent.text)} leading={<Icon name="magnifyingglass" color={c.muted} />} />
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: filters }} onPress={() => { Keyboard.dismiss(); setFilters(v => !v) }} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Icon name="slider.horizontal.3" size={18} color={c.accent} />
+          <AppText variant="callout" weight="500" numberOfLines={1} style={{ flex: 1 }}>{[site.trim(), ranges.find(r => r.value === range)?.label ?? 'All time'].filter(Boolean).join(' · ')}</AppText>
+          <AppText variant="callout" color="accent">{filters ? 'Hide filters' : 'Filters'}</AppText>
+          <Icon name={filters ? 'chevron.up' : 'chevron.down'} size={12} color={c.accent} />
+        </Pressable>
+        {filters ? <>
+        <TextField placeholder="Limit to a site (optional)" accessibilityLabel="Website domain" autoCapitalize="none" autoCorrect={false} keyboardType="url" value={site} editable={!busy} onChangeText={v => { setSite(v); reset() }} maxLength={200} returnKeyType="search" onSubmitEditing={() => void search()} />
+        <Segmented label="Date published" options={ranges} value={range} onChange={(value) => { if (!busy) { setRange(value); reset() } }} />
+        </> : null}
+        <Button block icon={busy ? 'xmark' : 'magnifyingglass'} label={busy ? 'Cancel search' : 'Find sources'} disabled={!busy && !text.trim()} onPress={() => {
           if (!busy) return void search()
           request.current?.abort()
           request.current = null
           setBusy(false)
         }} />
-        <AppText variant="caption" color="muted">Exa receives your public query and filters. Searches use Exa credits and stay out of chat history. Saving a page can use OpenRouter for a summary.</AppText>
+        <AppText variant="caption" color="muted">{busy ? 'Searching Exa…' : 'Your query and filters go to Exa. This search uses credits and stays out of chats.'}</AppText>
         {error ? <AppText color="danger" accessibilityRole="alert">{error}</AppText> : null}
       </View>
       {result ? <View style={{ gap: 14 }}>
-        <AppText variant="heading" accessibilityRole="header">{result.results.length ? 'Sources for “' + result.query + '”' : 'No matches. Try a wider date range or remove the site filter.'}</AppText>
+        <AppText variant="heading" accessibilityRole="header" accessibilityLiveRegion="polite">{result.results.length ? 'Sources for “' + result.query + '”' : 'No matches. Try a wider date range or remove the site filter.'}</AppText>
         {result.results.map((hit) => (
           <View key={hit.url} style={{ backgroundColor: c.surface, borderRadius: radius.lg, borderCurve: 'continuous', padding: 16, gap: 12 }}>
             <Pressable accessibilityRole="link" accessibilityHint="Open the original page" onPress={() => void openLink(hit.url)} style={{ gap: 7 }}>

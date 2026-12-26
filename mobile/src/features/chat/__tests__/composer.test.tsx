@@ -3,14 +3,13 @@ import { Alert } from 'react-native'
 import { Composer, type ComposerProps } from '../components/composer'
 import { setDraft, useComposer } from '../composer-store'
 
-jest.mock('@/api/queries', () => ({ useBrainSettings: () => ({ data: { webSearchDefault: 'off' } }) }))
-jest.mock('@/state/connection', () => ({ useConnection: () => ({ features: ['research', 'web_search', 'council'] }) }))
+jest.mock('@/state/connection', () => ({ useConnection: () => ({ features: ['research', 'web_search'] }) }))
 jest.mock('@/components/icon', () => ({ Icon: () => null }))
 jest.mock('@/components/brain-image', () => ({ BrainImage: () => null }))
 jest.mock('@/components/toast', () => ({ toast: jest.fn() }))
 jest.mock('../attachments', () => ({ formatBytes: (x: number) => String(x), takePhoto: jest.fn() }))
 
-const props = (): ComposerProps => ({ convKey: 'new', busy: false, online: true, onSend: jest.fn(), onStop: jest.fn(), modelNames: new Map() })
+const props = (): ComposerProps => ({ convKey: 'new', busy: false, online: true, onSend: jest.fn(), onStop: jest.fn() })
 
 afterEach(() => {
   jest.restoreAllMocks()
@@ -54,4 +53,26 @@ it('retains a typed draft while a previous send is queued', async () => {
   await fireEvent.press(ui.getByLabelText('Send'))
   expect(base.onSend).not.toHaveBeenCalled()
   expect(ui.getByDisplayValue('Draft')).toBeTruthy()
+})
+
+it('discloses Exa and toggles browsing without sending or changing the question', async () => {
+  const base = props()
+  const ui = await render(<Composer {...base} />)
+  await fireEvent.changeText(ui.getByLabelText('Message'), 'A draft')
+  expect(ui.getByText('Search terms go to Exa')).toBeTruthy()
+  await fireEvent.press(ui.getByRole('switch', { name: 'Exa web search' }))
+  expect(ui.getByText('Exa off')).toBeTruthy()
+  expect(useComposer.getState().get('new').webSearch).toBe('off')
+  expect(ui.getByDisplayValue('A draft')).toBeTruthy()
+  expect(base.onSend).not.toHaveBeenCalled()
+})
+
+it('respects saved opt-out and drops unsupported audio from a shared draft', async () => {
+  const base = props()
+  const draft = { text: '', files: [{ name: 'voice.m4a', mime: 'audio/mp4', size: 50, uri: 'file:///voice.m4a' }] }
+  const ui = await render(<Composer {...base} searchDefault="off" initialDraft={draft} />)
+  expect(ui.getByText('Exa off')).toBeTruthy()
+  expect(ui.queryByText('voice.m4a')).toBeNull()
+  await fireEvent.press(ui.getByLabelText('Send'))
+  expect(base.onSend).not.toHaveBeenCalled()
 })

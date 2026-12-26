@@ -3,7 +3,7 @@ import { BrainError, type ToolContext } from '../../contracts'
 import { assertPublicUrl } from './net'
 import { oneLine } from './text'
 
-export type ExaContext = Pick<ToolContext, 'env' | 'signal'> & Partial<Pick<ToolContext, 'chargeUsage'>>
+export type ExaContext = Pick<ToolContext, 'env' | 'signal'> & Partial<Pick<ToolContext, 'chargeUsage' | 'reserveCost'>>
 export interface ExaPage {
   url: string
   title?: string
@@ -41,11 +41,13 @@ export function publicSource(raw: string): URL {
   return url
 }
 
-export function publicQuery(raw: string): string {
-  if (raw.length > 1200 || SENSITIVE.test(raw) || /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(raw)) {
+export function publicQuery(raw: string, options: { automatic?: boolean } = {}): string {
+  if ((!options.automatic && raw.length > 1200) || SENSITIVE.test(raw) || /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/i.test(raw)) {
     throw new BrainError('bad_request', 'Use a short public search query without account details, secrets or email addresses.', false, 400)
   }
-  return raw.replace(/https?:\/\/[^\s]+/gi, (link) => publicSource(link).href)
+  const normalized = raw.replace(/https?:\/\/[^\s]+/gi, (link) => publicSource(link).href)
+  if (options.automatic && normalized.length > 600) return normalized.slice(0, 601).replace(/\S+$/, '').trim()
+  return normalized
 }
 
 /** Preserve content, but remove invisible direction controls, terminal escapes and injected line breaks in labels. */
@@ -61,7 +63,17 @@ export function publication(raw: unknown): string | undefined {
 export async function requestExa(ctx: ExaContext, endpoint: 'search' | 'contents', body: Record<string, unknown>): Promise<ExaResponse> {
   const key = ctx.env.EXA_API_KEY?.trim()
   if (!key) throw new BrainError('provider_error', 'Web research is unavailable. Set EXA_API_KEY on the Brain to enable Exa.', false, 503)
-  const timeout = AbortSignal.timeout(25_000)
+  const estimated = endpoint === 'search' ? 0.007 : 0.001
+  const release = ctx.reserveCost?.(estimated)
+  try {
+    return await sendExa(ctx, endpoint, body, key, estimated)
+  } finally {
+    release?.()
+  }
+}
+
+async function sendExa(ctx: ExaContext, endpoint: 'search' | 'contents', body: Record<string, unknown>, key: string, estimated: number): Promise<ExaResponse> {
+  const timeout = AbortSignal.timeout(15_000)
   let data: ExaResponse
   try {
     ctx.signal.throwIfAborted()
@@ -86,7 +98,7 @@ export async function requestExa(ctx: ExaContext, endpoint: 'search' | 'contents
   }
   const total = data.costDollars?.total
   // /search auto <=10 results, /contents one text page only. Prefer the returned amount, including $0.
-  const costUsd = typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : endpoint === 'search' ? 0.007 : 0.001
+  const costUsd = typeof total === 'number' && Number.isFinite(total) && total >= 0 ? total : estimated
   ctx.chargeUsage?.(endpoint === 'search' ? 'web_search' : 'web_fetch', `exa/${endpoint}`, { costUsd, inputTokens: 0, outputTokens: 0 })
   return data
 }

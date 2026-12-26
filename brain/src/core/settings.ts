@@ -1,22 +1,22 @@
 /**
  * BrainSettings: complete defaults + the owner's stored overrides (Kv 'core'/'settings').
- * Model ids were picked from the live OpenRouter catalog on 2026-10-16 (all tool-capable except the image model).
  */
+import { GENERATION_MODEL } from './generation'
 import type { BrainSettings, Effort, TaskType } from '../../../shared/protocol'
 import type { BrainModule, Kv } from '../contracts'
 import { badRequest, isObj } from './util'
 
 export const DEFAULT_ROUTING: Record<TaskType, string> = {
-  chat: 'anthropic/claude-sonnet-5.5',
-  quick: 'anthropic/claude-haiku-5.5',
-  coding: 'anthropic/claude-opus-5.5',
-  research: 'google/gemini-4-argon',
-  writing: 'anthropic/claude-sonnet-5.5',
-  analysis: 'openai/gpt-6.1-sol',
-  vision: 'google/gemini-4-argon',
-  image: 'google/gemini-nano-banana-2.1',
-  math: 'openai/gpt-6.1-sol',
-  planning: 'anthropic/claude-opus-5.5',
+  chat: GENERATION_MODEL,
+  quick: GENERATION_MODEL,
+  coding: GENERATION_MODEL,
+  research: GENERATION_MODEL,
+  writing: GENERATION_MODEL,
+  analysis: GENERATION_MODEL,
+  vision: GENERATION_MODEL,
+  image: GENERATION_MODEL,
+  math: GENERATION_MODEL,
+  planning: GENERATION_MODEL,
 }
 
 export const CORE_DEFAULTS: BrainSettings = {
@@ -26,12 +26,10 @@ export const CORE_DEFAULTS: BrainSettings = {
   memoryEnabled: true,
   autoLearn: true,
   defaultEffort: 'auto',
-  webSearchDefault: 'auto',
+  webSearchDefault: 'on',
   routing: DEFAULT_ROUTING,
-  // fast + cheap, tool-capable (titles, memory, routing)
-  helperModel: 'openai/gpt-6-luna',
-  // different family from the main chat/writing models (Anthropic)
-  criticModel: 'openai/gpt-6.1-sol',
+  helperModel: GENERATION_MODEL,
+  criticModel: GENERATION_MODEL,
   budget: { dailyUsd: 5, monthlyUsd: 60, perTaskUsd: 1.5 },
   briefing: { enabled: false, time: '07:30', sections: ['calendar', 'email', 'projects', 'weather', 'tasks'] },
   autoApproveTools: [],
@@ -44,12 +42,23 @@ const WEB: BrainSettings['webSearchDefault'][] = ['auto', 'on', 'off']
 export function defaultSettings(modules: BrainModule[]): BrainSettings {
   let out: BrainSettings = structuredClone(CORE_DEFAULTS)
   for (const m of modules) if (m.defaultSettings) out = merge(out, m.defaultSettings)
-  return out
+  return normalize(out)
+}
+
+// Accept old clients' settings payloads without allowing a per-feature model override.
+function normalize(settings: BrainSettings): BrainSettings {
+  return {
+    ...settings,
+    routing: { ...DEFAULT_ROUTING },
+    helperModel: GENERATION_MODEL,
+    criticModel: GENERATION_MODEL,
+    webSearchDefault: settings.webSearchDefault === 'off' ? 'off' : 'on',
+  }
 }
 
 export function loadSettings(kv: Kv, modules: BrainModule[]): BrainSettings {
   const stored = kv.get<Partial<BrainSettings>>('settings') ?? {}
-  return merge(defaultSettings(modules), stored)
+  return normalize(merge(defaultSettings(modules), stored))
 }
 
 /** Validates a PATCH body, stores the merged overrides and returns the effective settings. */
@@ -57,7 +66,7 @@ export function patchSettings(kv: Kv, modules: BrainModule[], patch: unknown): B
   if (!isObj(patch)) throw badRequest('Settings patch must be an object')
   const clean = validatePatch(patch)
   const stored = kv.get<Partial<BrainSettings>>('settings') ?? {}
-  const next = merge(stored as BrainSettings, clean)
+  const next = normalize(merge(stored as BrainSettings, clean))
   kv.put('settings', next)
   return merge(defaultSettings(modules), next)
 }

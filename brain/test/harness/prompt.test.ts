@@ -181,12 +181,19 @@ describe('planTurn', () => {
     expect(text).not.toContain('Windows')
   })
 
-  it('swaps to the vision model when the chosen model cannot read images', async () => {
+  it('uses the pinned model for image understanding despite a legacy override', async () => {
     const ctx = fakeRunContext()
     ctx.models.jsonReplies.router = { taskType: 'quick', complexity: 'low', freshFacts: false, tools: [], accounts: [], highStakes: false, deepResearch: false, reason: 'Look' }
-    // heuristics force vision for an image; then the routing table's vision model is used
-    const plan = await planTurn(turn('what is this?', {}, { attachments: [{ id: 'a', kind: 'image', name: 'x.jpg', mime: 'image/jpeg', size: 1, url: '/v1/attachments/a' }] }), ctx)
+    const plan = await planTurn(turn('what is this?', { model: 'old/model' }, { attachments: [{ id: 'a', kind: 'image', name: 'x.jpg', mime: 'image/jpeg', size: 1, url: '/v1/attachments/a' }] }), ctx)
     expect(plan.model).toBe(DEFAULT_ROUTING.vision)
+  })
+
+  it('does not automatically delegate a sensitive question to public research', async () => {
+    const ctx = fakeRunContext()
+    ctx.models.jsonReplies.router = { taskType: 'research', complexity: 'high', freshFacts: true, tools: ['web'], accounts: [], highStakes: false, deepResearch: true, reason: 'Report' }
+    const plan = await planTurn(turn('Do deep research on my private medical record', { webSearch: 'on' }), ctx)
+    expect(plan.delegate).toBeUndefined()
+    expect(plan.reason).toContain('out of public search')
   })
 
   it('interview conversations get the interviewer persona and the profile tool', async () => {
@@ -194,6 +201,7 @@ describe('planTurn', () => {
     putInterview(ctx, { conversationId: 'conv1', startedAt: 0 })
     const plan = await planTurn(turn('I build iOS apps, mainly PocketMind'), ctx)
     expect(plan.reason).toBe('About-me interview')
+    expect(ctx.webOff).toBe(true)
     expect(plan.tools).toEqual(['update_profile', 'remember'])
     expect(systemText(plan.system)).toContain('ONE sharp, specific question')
     expect(ctx.models.calls).toHaveLength(0)

@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/core/api', async () => (await import('./helpers/core')).fakeCore)
@@ -6,7 +7,7 @@ import type { Assistant } from '../../../shared/protocol'
 import type { Tool } from '../../src/contracts'
 import { agents } from '../../src/agents'
 import { BUILT_IN_ASSISTANTS } from '../../src/agents/builtins'
-import { ensureBuiltIns, getAssistant, v1ModelToOpenRouter } from '../../src/agents/assistants'
+import { ensureBuiltIns, getAssistant } from '../../src/agents/assistants'
 import { normalizePhone } from '../../src/agents/device'
 import { call, fakeRoute, fakeRun, migratedDb } from './helpers/fakes'
 
@@ -23,7 +24,7 @@ describe('assistants', () => {
     expect(assistants.find((a) => a.id === 'builtin-dev-lead')?.tools).toContain('dev_cockpit')
   })
 
-  it('refreshes built-in content on definition changes but keeps the owner’s model choice', () => {
+  it('refreshes built-in content on definition changes but ignores retired model choices', () => {
     const db = migratedDb()
     ensureBuiltIns(db)
     db.run(`UPDATE assistants SET instructions = 'old', model = 'openai/gpt-5-mini' WHERE id = 'builtin-editor'`)
@@ -31,15 +32,15 @@ describe('assistants', () => {
     ensureBuiltIns({ ...db })
     const editor = getAssistant(db, 'builtin-editor')
     expect(editor?.instructions).toBe(BUILT_IN_ASSISTANTS.find((a) => a.id === 'builtin-editor')?.instructions)
-    expect(editor?.model).toBe('openai/gpt-5-mini')
+    expect(editor?.model).toBe(GENERATION_MODEL)
   })
 
   it('CRUD for the owner’s own assistants; built-ins are protected', async () => {
     const rc = fakeRoute()
     const created = (await (await call(routes, rc, 'POST', '/v1/assistants', { name: 'GST helper', emoji: '🧾', instructions: 'Answer GST questions for a small shop in Telangana.', tools: ['web_search'] })).json()) as Assistant
-    expect(created).toMatchObject({ name: 'GST helper', model: 'auto', memory: true, tools: ['web_search'] })
+    expect(created).toMatchObject({ name: 'GST helper', model: GENERATION_MODEL, memory: true, tools: ['web_search'] })
     const patched = (await (await call(routes, rc, 'PATCH', `/v1/assistants/${created.id}`, { model: 'anthropic/claude-haiku-5.5', memory: false })).json()) as Assistant
-    expect(patched).toMatchObject({ model: 'anthropic/claude-haiku-5.5', memory: false })
+    expect(patched).toMatchObject({ model: GENERATION_MODEL, memory: false })
     expect((await call(routes, rc, 'PATCH', '/v1/assistants/builtin-coder', { instructions: 'x' })).status).toBe(400)
     expect((await call(routes, rc, 'PATCH', '/v1/assistants/builtin-coder', { model: 'openai/gpt-5.1-codex' })).status).toBe(200)
     expect((await call(routes, rc, 'DELETE', '/v1/assistants/builtin-coder')).status).toBe(400)
@@ -60,7 +61,7 @@ describe('assistants', () => {
     expect((await call(routes, rc, 'DELETE', `/v1/projects/${p.id}`)).status).toBe(404)
   })
 
-  it('imports v1 assistants from a web backup (skipping built-ins, mapping model keys)', async () => {
+  it('imports v1 assistants from a web backup (skipping built-ins, discarding legacy model keys)', async () => {
     const rc = fakeRoute()
     const backup = {
       app: 'pocketmind',
@@ -72,11 +73,8 @@ describe('assistants', () => {
       ],
     }
     expect(await agents.onImport?.(backup, rc)).toEqual({ assistants: 1 })
-    expect(getAssistant(rc.db, 'a1')).toMatchObject({ model: 'google/gemini-2.5-flash', memory: false, tools: ['web_search', 'web_fetch'], emoji: '🍛' })
+    expect(getAssistant(rc.db, 'a1')).toMatchObject({ model: GENERATION_MODEL, memory: false, tools: ['web_search', 'web_fetch'], emoji: '🍛' })
     expect(getAssistant(rc.db, 'builtin-coder')?.emoji).toBe('🧑‍💻')
-    expect(v1ModelToOpenRouter('openai:gpt-5.1')).toBe('openai/gpt-5.1')
-    expect(v1ModelToOpenRouter('xai:grok-4.3')).toBe('x-ai/grok-4.3')
-    expect(v1ModelToOpenRouter(undefined)).toBe('auto')
   })
 })
 

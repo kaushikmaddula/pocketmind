@@ -30,8 +30,8 @@ export function Button({ label, variant = 'primary', size = 'md', icon, loading,
     ? variant === 'ghost'
       ? 'transparent'
       : c.surface2
-    : { primary: c.text, secondary: c.surface2, ghost: 'transparent', danger: c.surface2, destructive: c.danger }[variant]
-  const fg = inactive ? (variant === 'danger' ? alpha(c.danger, 0.5) : c.muted) : { primary: c.bg, secondary: c.text, ghost: c.text, danger: c.danger, destructive: c.bg }[variant]
+    : { primary: c.accent, secondary: c.surface2, ghost: 'transparent', danger: c.surface2, destructive: c.danger }[variant]
+  const fg = inactive ? (variant === 'danger' ? alpha(c.danger, 0.5) : c.muted) : { primary: c.accentFg, secondary: c.text, ghost: c.text, danger: c.danger, destructive: c.bg }[variant]
 
   return (
     <Pressable

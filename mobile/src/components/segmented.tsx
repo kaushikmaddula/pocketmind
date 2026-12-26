@@ -23,8 +23,8 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
             }}
             style={{
               flex: 1,
-              minHeight: 36,
-              paddingHorizontal: 6,
+              minHeight: 44,
+              paddingHorizontal: 3,
               borderRadius: 9,
               alignItems: 'center',
               justifyContent: 'center',
@@ -32,7 +32,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
               boxShadow: selected && !dark ? '0 1px 3px rgba(0,0,0,0.12)' : undefined,
             }}
           >
-            <AppText variant="callout" weight={selected ? '600' : '400'} numberOfLines={1} maxFontSizeMultiplier={1.5} style={{ color: selected ? c.text : c.muted }}>
+            <AppText variant="callout" weight={selected ? '600' : '400'} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.85} maxFontSizeMultiplier={1.5} style={{ textAlign: 'center', color: selected ? c.text : c.muted }}>
               {o.label}
             </AppText>
           </Pressable>

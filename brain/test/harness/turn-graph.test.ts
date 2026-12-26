@@ -61,11 +61,11 @@ describe('LangGraph planning and scoped context', () => {
     expect(listMemories(ctx.db, { projectId: 'blue' })).toHaveLength(2)
   })
 
-  it('obeys the explicit council and research options even on small talk', async () => {
+  it('rejects Council and supports explicit research even on small talk', async () => {
     const { ctx } = fixture()
-    const council = await planTurn({ ...turn({ council: ['a', 'b'] }), userText: 'Hey' }, ctx)
+    await expect(planTurn({ ...turn({ council: ['a', 'b'] }), userText: 'Hey' }, ctx)).rejects.toThrow(/Council/)
+    expect(ctx.models.calls).toHaveLength(0)
     const research = await planTurn({ ...turn({ research: true }), userText: 'Hi' }, ctx)
-    expect(council.delegate).toBe('council')
     expect(research.delegate).toBe('research')
   })
 

@@ -9,6 +9,7 @@ import { stepTree, traceSummary, type StepNode } from '@/api/reducer'
 import { Icon, type IconName } from '@/components/icon'
 import { Pulse } from '@/components/motion'
 import { AppText } from '@/components/text'
+import { FLASH_MODEL, FLASH_LABEL } from '@/features/models/flash'
 import { shortModelName } from '@/features/models/picker-bridge'
 import { useTheme } from '@/theme'
 
@@ -42,7 +43,8 @@ function StepRow({ node, depth }: { node: StepNode; depth: number }) {
   const { c } = useTheme()
   const [open, setOpen] = useState(false)
   const { step } = node
-  const meta = [step.model ? shortModelName(step.model) : '', duration(step)].filter(Boolean).join(' · ')
+  const model = step.model === FLASH_MODEL ? FLASH_LABEL : step.model ? shortModelName(step.model) : ''
+  const meta = [model, duration(step)].filter(Boolean).join(' · ')
   const hasDetail = !!step.detail
   return (
     <View>

@@ -1,4 +1,5 @@
 /** Weekly review: what got done, what's stuck, and what the AI cost — from tasks, schedules, GitHub/Vercel and usage. */
+import { GENERATION_MODEL } from '../core/generation'
 import type { Db, RunContext } from '../contracts'
 import * as core from '../core/api'
 import { github } from '../connectors/github'
@@ -97,9 +98,9 @@ export async function buildReview(ctx: RunContext): Promise<{ markdown: string; 
     : `AI spend on background tasks: $${tasks.costUsd.toFixed(2)} (chat spend is in Settings → Usage). Budget: $${s.budget.dailyUsd}/day, $${s.budget.monthlyUsd}/month.`
   gather.done()
 
-  const system = await ownerSystem(ctx, 'Write my weekly review', s.routing.writing || s.routing.chat)
+  const system = await ownerSystem(ctx, 'Write my weekly review', GENERATION_MODEL)
   const loop = await core.runAgentLoop(ctx, {
-    model: s.routing.writing || s.routing.chat,
+    model: GENERATION_MODEL,
     feature: 'review',
     streamToOwner: true,
     maxSteps: 1,

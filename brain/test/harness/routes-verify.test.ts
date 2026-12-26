@@ -1,3 +1,4 @@
+import { GENERATION_MODEL } from '../../src/core/generation'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/core/api', async () => {
@@ -12,7 +13,7 @@ import { v1Memories } from '../../src/harness/import'
 import { listMemories } from '../../src/harness/memory/store'
 import { getInterview, getProfile, putProfile } from '../../src/harness/state'
 import { buildSystemMessages } from '../../src/harness/prompt'
-import { buildCriticInput, evidenceFrom, ownerContext, parseCritic, pickCritic, verifyDraft } from '../../src/harness/verify'
+import { buildCriticInput, evidenceFrom, ownerContext, parseCritic, verifyDraft } from '../../src/harness/verify'
 import { store } from './core-fake'
 import { fakeRouteContext, fakeRunContext, msg, NOW, type TestRouteContext } from './fakes'
 
@@ -194,12 +195,6 @@ describe('verification', () => {
   ]
   const draft = (text: string): LoopResult => ({ text, citations: [], artifacts: [], imageIds: [], usage: { inputTokens: 0, outputTokens: 0, costUsd: 0 }, model: plan.model, steps: 2, finishReason: 'stop', transcript })
 
-  it('picks a critic from a different family', () => {
-    expect(pickCritic('anthropic/claude-sonnet-5.5', 'google/gemini-3.8-flash')).toBe('google/gemini-3.8-flash')
-    expect(pickCritic('google/gemini-3.8-flash', 'google/gemini-3.8-flash')).toBe('openai/gpt-6.1-sol')
-    expect(pickCritic('openai/gpt-6.1-sol', 'openai/gpt-6-luna')).toBe('google/gemini-3.8-flash')
-  })
-
   it('collects tool evidence with the call that produced it', () => {
     expect(evidenceFrom(transcript)).toBe('### run_code({"code":"emi()"})\nEMI = 20758.36')
     expect(buildCriticInput(input, '', 'ev', 'draft', '2026-10-16')).toContain('<evidence>\nev')
@@ -242,11 +237,11 @@ describe('verification', () => {
     const res = await verifyDraft(input, plan, draft('**EMI: about ₹20,758/month.** Over 5 years you pay ₹12.45 lakh in total, so ₹2.45 lakh is interest. A 6-year tenure drops the EMI to about ₹18,026.'), ctx)
     expect(res).toEqual({ ok: true, issues: [] })
     const criticCall = ctx.models.calls[0]!
-    expect(criticCall.req.model).toBe('openai/gpt-6.1-sol')
+    expect(criticCall.req.model).toBe(GENERATION_MODEL)
     expect(String(criticCall.req.messages[1]?.content)).toContain('EMI = 20758.36')
   })
 
-  it('revises with the writer model when the critic finds a major problem', async () => {
+  it('revises with DeepSeek even when the draft came from a retired model', async () => {
     const ctx = fakeRunContext()
     ctx.models.jsonReplies.critic = { verdict: 'revise', issues: [{ type: 'math', severity: 'major', detail: 'EMI stated as ₹18,500 but the tool computed ₹20,758', fix: 'Use ₹20,758' }] }
     ctx.models.textReplies.critic = '**EMI: about ₹20,758/month** for ₹10 lakh at 9% over 5 years; total interest about ₹2.45 lakh.'
@@ -255,7 +250,7 @@ describe('verification', () => {
     expect(res.revised).toContain('₹20,758')
     expect(res.issues[0]).toContain('⚠️ EMI stated as ₹18,500')
     const revise = ctx.models.calls.find((c) => c.kind === 'complete')!
-    expect(revise.req.model).toBe(plan.model)
+    expect(revise.req.model).toBe(GENERATION_MODEL)
     expect(String(revise.req.messages[1]?.content)).toContain('<problems>')
   })
 
