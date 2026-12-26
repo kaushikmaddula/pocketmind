@@ -67,7 +67,7 @@ export async function requestExa(ctx: ExaContext, endpoint: 'search' | 'contents
     ctx.signal.throwIfAborted()
     const res = await fetch(`https://api.exa.ai/${endpoint}`, {
       method: 'POST',
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.any([ctx.signal, timeout]),
       headers: { 'x-api-key': key, 'content-type': 'application/json' },
       body: JSON.stringify(body),

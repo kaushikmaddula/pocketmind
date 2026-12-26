@@ -27,7 +27,7 @@ describe('Exa web search', () => {
     expect(f.calls).toHaveLength(1)
     expect(f.calls[0]?.url).toBe(endpoint)
     const init = f.calls[0]!.init
-    expect(init.redirect).toBe('error')
+    expect(init.redirect).toBe('manual')
     expect(new Headers(init.headers).get('x-api-key')).toBe('test-exa-key')
     expect(JSON.parse(String(init.body))).toEqual({
       query: 'iPhone price India', type: 'auto', numResults: 8, userLocation: 'IN',
@@ -78,7 +78,7 @@ describe('Exa web search', () => {
     expect(f.calls).toHaveLength(0)
   })
 
-  it.each([401, 402, 429, 500])('does not leak provider response or switch engines on %s', async (status) => {
+  it.each([302, 401, 402, 429, 500])('does not leak provider response or switch engines on %s', async (status) => {
     const f = fakeFetch([[endpoint, () => new Response('provider private error', { status })]])
     vi.stubGlobal('fetch', f)
     await expect(webSearch.run({ query: 'current news' }, fakeCtx())).rejects.toThrow(`Exa search unavailable (HTTP ${status}). No other provider was used.`)

@@ -14,7 +14,7 @@ export function tracePlan(ctx: RunContext, startedAt: number, dispatch: string, 
     const response = await fetch('https://api.smith.langchain.com/runs', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': key },
-      redirect: 'error',
+      redirect: 'manual',
       signal: AbortSignal.timeout(2000),
       body: JSON.stringify({
         id: uuid7(), name: 'PocketMind planner', run_type: 'chain', session_name: 'pocketmind',

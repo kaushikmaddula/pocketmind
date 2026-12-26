@@ -133,7 +133,7 @@ describe('LangSmith opt-in', () => {
     expect(spy).toHaveBeenCalledTimes(1)
     const [url, init] = spy.mock.calls[0]!
     expect(url).toBe('https://api.smith.langchain.com/runs')
-    expect(init).toMatchObject({ method: 'POST', redirect: 'error', headers: { 'x-api-key': 'fake' } })
+    expect(init).toMatchObject({ method: 'POST', redirect: 'manual', headers: { 'x-api-key': 'fake' } })
     expect(JSON.parse(String(init?.body))).toEqual({
       id: expect.stringMatching(/^[0-9a-f-]{36}$/), name: 'PocketMind planner', run_type: 'chain', session_name: 'pocketmind',
       inputs: {}, outputs: {}, start_time: expect.any(String), end_time: expect.any(String),

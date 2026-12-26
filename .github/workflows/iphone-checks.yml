@@ -29,6 +29,27 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm exec vitest run --maxWorkers=2
       - run: pnpm exec wrangler deploy --minify --dry-run
+  swift:
+    runs-on: macos-26
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify extensions and App Intents against the iPhone SDK
+        run: |
+          sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+          check_swift() {
+            xcrun swiftc -typecheck -parse-as-library -sdk "$sdk" -target arm64-apple-ios18.0 -swift-version 5 targets/_shared/*.swift "$@"
+          }
+          status=0
+          check_swift -application-extension targets/share/*.swift || status=1
+          check_swift -application-extension targets/widgets/*.swift targets/widgets/_shared/*.swift || status=1
+          check_swift targets/widgets/_shared/*.swift modules/ios-app/{PMAppIntents,PMLiveActivities,PMOnDeviceModel,PMWidgets}.swift || status=1
+          exit "$status"
   iphone:
     runs-on: macos-26
     timeout-minutes: 35
