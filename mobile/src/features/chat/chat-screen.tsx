@@ -97,6 +97,14 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
 
   const messages = useMemo(() => mergeMessages(data?.messages ?? [], entry), [data?.messages, entry])
   const busy = isBusy(entry)
+  // The app was reopened while the Brain was still answering: there is no live stream, so check until it is done.
+  const answeringElsewhere = messages.some((m) => m.status === 'streaming' && m.id !== entry?.turn.message.id)
+  const { refetch } = query
+  useEffect(() => {
+    if (!answeringElsewhere || !focused || !online) return
+    const timer = setInterval(() => void refetch(), 3000)
+    return () => clearInterval(timer)
+  }, [answeringElsewhere, focused, online, refetch])
   const assistant = assistants.data?.find((a) => a.id === (conversation?.assistantId ?? options.assistantId))
   const currentProjectId = conversation ? conversation.projectId : options.projectId
   const project = projects.data?.find((p) => p.id === currentProjectId)
@@ -192,7 +200,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
 
   const lastUser = [...messages].reverse().find((m) => m.role === 'user')
   const latestAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
-  const canRegenerate = !busy && !isNew && entry?.phase !== 'queued' && !!lastUser && !!latestAssistant &&
+  const canRegenerate = !busy && !answeringElsewhere && !isNew && entry?.phase !== 'queued' && !!lastUser && !!latestAssistant &&
     !latestAssistant.id.startsWith('pending-') && latestAssistant.id === messages.at(-1)?.id &&
     (!latestAssistant.parentId || latestAssistant.parentId === lastUser.id)
 
@@ -469,7 +477,7 @@ export function ChatScreen({ id, initialDraft, assistantId, projectId, onKeyChan
             return (
               <AssistantMessage
                 message={item}
-                streaming={isLive && !entry!.turn.finished}
+                streaming={isLive ? !entry!.turn.finished : item.status === 'streaming' && online}
                 live={isLive ? { approvals: entry!.turn.approvals, deviceActions: entry!.turn.deviceActions, thinkingMs: entry!.turn.firstTextAt ? entry!.turn.firstTextAt - entry!.turn.startedAt : undefined, reconnecting: entry!.phase === 'reconnecting' } : undefined}
                 canRegenerate={canRegenerate && item.id === latestAssistant?.id}
                 modelNames={modelNames}

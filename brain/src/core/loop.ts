@@ -22,6 +22,7 @@ import { parseDataUrl, parseJson, isObj, truncate } from './util'
 
 const DEFAULT_MAX_STEPS = 12
 const MAX_TOOL_RESULT_CHARS = 16_000
+const CONTINUE = 'Your answer was cut off. Continue from the exact character where it stopped. Do not repeat, restart or comment on anything.'
 
 /** Optional hook core attaches to its RunContexts so the loop can close approvals after the tool ran. */
 export interface LoopHooks {
@@ -144,7 +145,7 @@ async function runToolCall(ctx: RunContext, opts: LoopOptions, tools: Map<string
 }
 
 export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Promise<LoopResult> {
-  const maxSteps = Math.max(1, opts.maxSteps ?? DEFAULT_MAX_STEPS)
+  let maxSteps = Math.max(1, opts.maxSteps ?? DEFAULT_MAX_STEPS)
   const transcript: ChatMessage[] = [...opts.messages]
   const usage: Usage = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
   const citations: Citation[] = []
@@ -155,6 +156,12 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
   let model = GENERATION_MODEL as string
   let finishReason = 'stop'
   let steps = 0
+  // The owner's answer gets one repair: a retry without thinking if it came back blank, or a continuation if cut off.
+  let repaired = false
+  /** the cut-off answer being continued */
+  let partial = ''
+  /** text of the model call in progress, kept if the run stops half way */
+  let turnText = ''
 
   const emitImages = async (ids: Id[]) => {
     for (const id of ids) {
@@ -193,18 +200,18 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
       }
       steps++
       const last = steps === maxSteps
-      let turnText = ''
+      turnText = ''
       let turnReasoning = ''
       let reasoningDetails: unknown[] | undefined
       const calls: ToolCall[] = []
       let callFinish = 'stop'
       for await (const chunk of ctx.models.stream({
         model: GENERATION_MODEL,
-        messages: transcript,
+        messages: partial ? [...transcript, { role: 'assistant', content: partial }, { role: 'user', content: CONTINUE }] : transcript,
         tools: specs.length ? specs : undefined,
         // Last allowed round: tools stay declared (history references them) but the model must answer.
-        toolChoice: specs.length ? (last ? 'none' : 'auto') : undefined,
-        reasoning: opts.reasoning,
+        toolChoice: specs.length ? (last || partial ? 'none' : 'auto') : undefined,
+        reasoning: repaired ? { enabled: false } : opts.reasoning,
         maxTokens: opts.maxTokens,
         temperature: opts.temperature,
         plugins: opts.plugins,
@@ -249,17 +256,32 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
         }
       }
       if (turnReasoning) reasoning += (reasoning ? '\n\n' : '') + turnReasoning
-      const assistant: ChatMessage = { role: 'assistant', content: turnText || null }
+      if (opts.streamToOwner && !repaired && !calls.length && !imageIds.length) {
+        const blank = !turnText.trim() && (callFinish === 'length' || (callFinish === 'stop' && !text.trim()))
+        if (blank || callFinish === 'length') {
+          repaired = true
+          maxSteps++
+          if (!blank) {
+            partial = turnText
+            text += turnText
+          }
+          turnText = ''
+          continue
+        }
+      }
+      const assistant: ChatMessage = { role: 'assistant', content: partial + turnText || null }
       if (calls.length) assistant.tool_calls = calls
       if (reasoningDetails?.length) assistant.reasoning_details = reasoningDetails
       transcript.push(assistant)
       if (!calls.length) {
         text += turnText
+        turnText = ''
         finishReason = callFinish
         break
       }
       // Text the model wrote before calling tools is part of the visible answer ("Let me check…").
       if (turnText) text += turnText.endsWith('\n') ? turnText : `${turnText}\n\n`
+      turnText = ''
       const outcomes = await Promise.all(calls.map((c) => runToolCall(ctx, opts, tools, c)))
       for (const o of outcomes) {
         transcript.push(o.message)
@@ -277,8 +299,11 @@ export async function runAgentLoopImpl(ctx: RunContext, opts: LoopOptions): Prom
       if (last) finishReason = 'max_steps'
     }
   } catch (err) {
+    text += turnText
     if (err instanceof BrainError && err.code === 'budget_exceeded') finishReason = 'budget_exceeded'
     else if (ctx.signal.aborted || (err instanceof BrainError && err.code === 'cancelled')) finishReason = 'cancelled'
+    // The continuation failed: what was already written is still worth keeping.
+    else if (partial) finishReason = 'length'
     else throw err
   }
   const result: LoopResult = { text, citations, artifacts, imageIds, usage, model, steps, finishReason, transcript }

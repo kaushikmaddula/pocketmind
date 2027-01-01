@@ -54,6 +54,7 @@ On the physical iPhone, both search icons brought up the keyboard. A web search 
 4. Reference images for the native UI.
 
 ## Log
+- 2027-01-01: Fix plan phase 1 coded (blank, thinking-only, cut-off and stopped replies; clear waiting status). Brain 536 and mobile 190 tests pass. Waiting on: live call, Brain deploy, TestFlight build, phone check.
 - 2027-01-01: Wrote docs/FIX-PLAN.md (proposed, not started). Reproduced blank-after-finish, thinking-only and cut-off replies; found briefing and auto-approve switches the Brain ignores.
 - 2026-10-16: brain-tools merged + deployed: 13 tools, 220 brain tests. Live: RBI search+fetch, EMI via run_code, library by meaning, weather/FX/time, Diwali image, CSV/PDF reading. Deployed library ingest of a Wikipedia page → 100 chunks. Search order Exa → DuckDuckGo → Perplexity Sonar. Tools only fire once the real harness lists them.
 - 2026-10-16: web v1.3.1 merged (flaky PromptMenu/LockGate race fixed, Markdown chunk 595→223 KB, README, 8 merged branches deleted).

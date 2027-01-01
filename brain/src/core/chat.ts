@@ -315,6 +315,12 @@ async function runTurn(core: BrainCore, ctx: CoreRunContext, conversationId: Id,
       }
     }
 
+    if (result.finishReason === 'length' && text.trim() && text === result.text) {
+      const note = '\n\n*This answer reached its length limit. Say “continue” for the rest.*'
+      text += note
+      ctx.emit({ type: 'text', delta: note })
+    }
+
     let status: Message['status'] = 'complete'
     let error: Message['error']
     if (result.finishReason === 'cancelled') status = 'stopped'

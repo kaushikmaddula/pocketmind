@@ -5,7 +5,6 @@ import type { MessageActions } from '../message-actions'
 
 jest.mock('expo-router', () => ({ router: {} }))
 jest.mock('@/components/icon', () => ({ Icon: () => null }))
-jest.mock('@/components/motion', () => ({ WaitingDot: () => null }))
 jest.mock('react-native-reanimated', () => ({
   __esModule: true, default: { View: jest.requireActual('react-native').View }, FadeIn: { duration: () => undefined },
 }))

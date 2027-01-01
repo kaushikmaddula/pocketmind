@@ -13,7 +13,7 @@ import * as Haptics from 'expo-haptics'
 import { AppState } from 'react-native'
 import { create } from 'zustand'
 import { BrainError, errorCopy, toBrainError } from '@/api/errors'
-import { queryClient, queryKeys } from '@/api/queries'
+import { type ConversationData, queryClient, queryKeys } from '@/api/queries'
 import { applyStreamEvent, newTurn, type Turn } from '@/api/reducer'
 import type { StreamEvent, UploadFile } from '@/api/transport'
 import { getCache, type QueuedSend } from '@/cache/db'
@@ -67,6 +67,12 @@ const controllers = new Map<string, AbortController>()
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>()
 const pendingEvents = new Map<string, StreamEvent[]>()
 let flushScheduled = false
+
+/** Waits until the events batched for this frame have been applied. */
+async function nextFrame(): Promise<void> {
+  await new Promise((r) => requestAnimationFrame(() => r(undefined)))
+  await new Promise((r) => setTimeout(r, 0))
+}
 
 export const isLocalKey = (key: string | undefined) => !!key && (key === 'new' || key.startsWith('local-'))
 
@@ -131,22 +137,34 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
     })
   }
 
-  const onFinished = async (key: string) => {
+  /** `late` is the second pass when the stream closes: it only picks up the title and memory note. */
+  const onFinished = async (key: string, late = false) => {
     const entry = get().live[key]
     if (!entry) return
     const { turn } = entry
-    logDiagnostic(turn.message.status === 'error' ? 'chat_failed' : 'chat_finish')
+    if (!late) logDiagnostic(turn.message.status === 'error' ? 'chat_failed' : 'chat_finish')
     const conversationId = turn.conversationId
     const cache = getCache()
     const toSave: Message[] = []
     if (entry.userMessage) toSave.push({ ...entry.userMessage, conversationId })
     toSave.push(turn.message)
+    // Replace any copy fetched mid-answer now, so the next send or a slow refetch can't bring the blank one back.
+    queryClient.setQueryData<ConversationData>(queryKeys.conversation(conversationId), (d) => {
+      if (!d) return d
+      const messages = [...d.messages]
+      for (const m of toSave) {
+        const i = messages.findIndex((x) => x.id === m.id)
+        if (i === -1) messages.push(m)
+        else messages[i] = { ...messages[i]!, ...m }
+      }
+      return { ...d, messages }
+    })
     saveExtras(turn.message.id, { approvals: turn.approvals, deviceActions: turn.deviceActions })
     await cache.saveMessages(conversationId, toSave).catch(() => {})
     if (turn.title) {
       queryClient.setQueryData<Conversation[]>(queryKeys.conversations, (list) => list?.map((c) => (c.id === conversationId ? { ...c, title: turn.title! } : c)))
     }
-    if (turn.message.status === 'error') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+    if (!late && turn.message.status === 'error') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
     void queryClient.invalidateQueries({ queryKey: queryKeys.conversations })
     void queryClient.invalidateQueries({ queryKey: queryKeys.conversation(conversationId) })
     void queryClient.invalidateQueries({ queryKey: ['usage'] })
@@ -178,6 +196,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
     const controller = new AbortController()
     controllers.set(key, controller)
     const keyRef = () => key
+    let settled = false
 
     try {
       let stream: AsyncIterable<StreamEvent>
@@ -219,10 +238,17 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
         }
         if (e.event.type === 'device_action') useDeviceActions.getState().receive([e.event.action])
         enqueueEvent(keyRef, e)
+        if (e.event.type === 'done') {
+          // The Brain keeps the stream open for memory work; the answer itself is ready now.
+          await nextFrame()
+          if (controller.signal.aborted) return
+          settled = true
+          await onFinished(key)
+        }
       }
       // let the last frame of events land, then persist
-      await new Promise((r) => requestAnimationFrame(() => r(undefined)))
-      await new Promise((r) => setTimeout(r, 0))
+      await nextFrame()
+      if (controller.signal.aborted) return
       const entry = get().live[key]
       if (entry && !entry.turn.finished) {
         if (!attempt) logDiagnostic('chat_disconnect')
@@ -233,7 +259,7 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
         } else patch(key, { phase: 'failed', error: 'The Brain closed the connection. Try again.' })
         return
       }
-      await onFinished(key)
+      await onFinished(key, settled)
     } catch (err) {
       if (controller.signal.aborted) return
       const e = toBrainError(err)
@@ -241,6 +267,8 @@ export const useChatRuntime = create<RuntimeState>((set, get) => {
       if (!attempt) logDiagnostic(e.code === 'offline' || e.code === 'network' ? 'chat_disconnect' : 'chat_rejected')
       const entry = get().live[key]
       if (!entry) return
+      // Losing the connection after the answer arrived doesn't undo the answer.
+      if (settled) return void onFinished(key, true)
       if (entry.turn.runId && !entry.turn.finished && (e.code === 'network' || e.code === 'offline')) {
         patch(key, { phase: 'reconnecting' })
         scheduleResume(key, attempt)
@@ -450,7 +478,8 @@ export function mergeMessages(persisted: readonly Message[], entry: LiveEntry | 
   const showLive = entry.phase !== 'queued' || !!live.text
   if (idx === -1) {
     if (showLive && entry.phase !== 'queued') list.push(live)
-  } else if (!entry.turn.finished) {
+  } else if (!entry.turn.finished || list[idx]!.status === 'streaming') {
+    // a copy saved mid-answer is blank or partial, so the live one wins until the finished copy arrives
     list[idx] = live
   }
   return list

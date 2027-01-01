@@ -16,6 +16,18 @@ import { withCore } from './helpers'
 const key = (env as unknown as { LIVE_OPENROUTER_KEY?: string }).LIVE_OPENROUTER_KEY ?? ''
 
 describe.skipIf(!key)('live OpenRouter', () => {
+  it('still answers when thinking has almost no room', async () => {
+    await withCore(async (core) => {
+      const base = core.createRun({}) as CoreRunContext
+      const ctx = Object.create(base, { models: { value: chargingClient(new OpenRouterClient({ apiKey: key }), base.state.ledger) } }) as CoreRunContext
+      const result = await runAgentLoop(ctx, {
+        model: MODEL, messages: [{ role: 'user', content: 'Which is larger, 17 × 23 or 19 × 21? Reply in one sentence.' }],
+        tools: [], feature: 'chat', streamToOwner: true, maxTokens: 100, reasoning: { effort: 'high' },
+      })
+      expect(result.text.trim()).not.toBe('')
+    })
+  }, 60_000)
+
   it.each([
     [MODEL, undefined],
     // reasoning models need their reasoning_details passed back on tool rounds

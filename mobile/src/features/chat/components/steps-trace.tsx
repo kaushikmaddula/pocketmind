@@ -83,13 +83,14 @@ function StepRow({ node, depth }: { node: StepNode; depth: number }) {
   )
 }
 
-export function StepsTrace({ steps, running }: { steps: Step[]; running: boolean }) {
+/** `idleLabel` says what is happening between steps. */
+export function StepsTrace({ steps, running, idleLabel = 'Working' }: { steps: Step[]; running: boolean; idleLabel?: string }) {
   const { c } = useTheme()
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
   const open = userOpen ?? running
   const tree = stepTree(steps)
-  const active = [...steps].reverse().find((s) => s.status === 'running' || s.status === 'waiting')
-  const label = running ? (active?.title ?? 'Working') : traceSummary(steps)
+  const active = [...steps].reverse().find((s) => (s.status === 'running' || s.status === 'waiting') && s.kind !== 'route')
+  const label = running ? (active?.title ?? idleLabel) : traceSummary(steps)
   return (
     <View style={{ marginBottom: 6 }}>
       <Pressable
@@ -110,7 +111,7 @@ export function StepsTrace({ steps, running }: { steps: Step[]; running: boolean
           <Icon name="chevron.right" size={12} color={c.muted} weight="semibold" />
         </View>
       </Pressable>
-      {open ? (
+      {open && tree.length ? (
         <View style={{ marginTop: 2, marginLeft: 2, paddingLeft: 10, borderLeftWidth: 2, borderColor: c.border }}>
           {tree.map((node) => (
             <StepRow key={node.step.id} node={node} depth={0} />

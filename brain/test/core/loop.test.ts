@@ -243,4 +243,84 @@ describe('runAgentLoop', () => {
       expect(r.text).toBe('final')
     })
   })
+
+  const think = (reason: 'length' | 'stop' = 'length'): ModelChunk[] => [{ type: 'reasoning', delta: 'hmm' }, usage(0.001), { type: 'finish', reason }]
+  const cut = (text: string): ModelChunk[] => [{ type: 'text', delta: text }, usage(0.001), { type: 'finish', reason: 'length' }]
+  const ask = { model: 'm', messages: [{ role: 'user' as const, content: 'explain' }], tools: [], feature: 'chat', reasoning: { effort: 'medium' as const } }
+
+  it('answers without thinking when thinking used the whole allowance', async () => {
+    await withCore(async (core) => {
+      const seen: ModelRequest[] = []
+      const result = await runAgentLoop(ctxWith(core, fakeModels([think(), say('The answer.')], seen)), { ...ask, streamToOwner: true })
+      expect(result).toMatchObject({ text: 'The answer.', finishReason: 'stop' })
+      expect(seen.map((r) => r.reasoning)).toEqual([{ effort: 'medium' }, { enabled: false }])
+    })
+  })
+
+  it('recovers even when the blank reply was the last allowed step', async () => {
+    await withCore(async (core) => {
+      const result = await runAgentLoop(ctxWith(core, fakeModels([think('stop'), say('Here.')])), { ...ask, maxSteps: 1, streamToOwner: true })
+      expect(result.text).toBe('Here.')
+    })
+  })
+
+  it('tries a blank reply only once more', async () => {
+    await withCore(async (core) => {
+      const seen: ModelRequest[] = []
+      const result = await runAgentLoop(ctxWith(core, fakeModels([think(), think(), say('never')], seen)), { ...ask, streamToOwner: true })
+      expect(result.text).toBe('')
+      expect(seen).toHaveLength(2)
+    })
+  })
+
+  it('finishes a cut-off answer and keeps one clean assistant message', async () => {
+    await withCore(async (core) => {
+      const seen: ModelRequest[] = []
+      const result = await runAgentLoop(ctxWith(core, fakeModels([cut('Half an ans'), say('wer, done.')], seen)), { ...ask, streamToOwner: true })
+      expect(result).toMatchObject({ text: 'Half an answer, done.', finishReason: 'stop' })
+      expect(seen[1]!.messages.at(-2)).toMatchObject({ role: 'assistant', content: 'Half an ans' })
+      expect(result.transcript).toHaveLength(2)
+      expect(result.transcript.at(-1)).toMatchObject({ role: 'assistant', content: 'Half an answer, done.' })
+    })
+  })
+
+  it('reports an answer that is still cut off after continuing', async () => {
+    await withCore(async (core) => {
+      const result = await runAgentLoop(ctxWith(core, fakeModels([cut('one '), cut('two ')])), { ...ask, streamToOwner: true })
+      expect(result).toMatchObject({ text: 'one two ', finishReason: 'length' })
+    })
+  })
+
+  it('keeps the cut-off answer when continuing it fails', async () => {
+    await withCore(async (core) => {
+      const models = fakeModels([])
+      let n = 0
+      models.stream = async function* () {
+        if (n++) throw new BrainError('provider_error', 'down', true, 502)
+        yield* cut('Half')
+      }
+      const result = await runAgentLoop(ctxWith(core, models), { ...ask, streamToOwner: true })
+      expect(result).toMatchObject({ text: 'Half', finishReason: 'length' })
+    })
+  })
+
+  it('leaves silent helper runs alone', async () => {
+    await withCore(async (core) => {
+      const seen: ModelRequest[] = []
+      await runAgentLoop(ctxWith(core, fakeModels([cut('short'), say('more')], seen)), { ...ask, streamToOwner: false })
+      expect(seen).toHaveLength(1)
+    })
+  })
+
+  it('keeps the text already written when the run is stopped', async () => {
+    await withCore(async (core) => {
+      const models = fakeModels([])
+      models.stream = async function* () {
+        yield { type: 'text', delta: 'Partial answer' }
+        throw new BrainError('cancelled', 'Stopped', false, 499)
+      }
+      const result = await runAgentLoop(ctxWith(core, models), { ...ask, streamToOwner: true })
+      expect(result).toMatchObject({ text: 'Partial answer', finishReason: 'cancelled' })
+    })
+  })
 })

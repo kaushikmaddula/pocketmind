@@ -228,3 +228,27 @@ describe('conversations', () => {
     expect((await api(`/v1/messages/${msg.id}/feedback`, { method: 'POST', json: { rating: 5 } })).status).toBe(400)
   })
 })
+
+describe('replies that hit the length limit', () => {
+  it('marks an answer that is still cut off after continuing', async () => {
+    const chunks = textReply('Half of it')
+    for (const c of chunks) for (const ch of (c.choices as { finish_reason?: string }[])) if (ch.finish_reason) ch.finish_reason = 'length'
+    fake = fakeOpenRouter({ chunks }, { chunks })
+    const events = await readEvents(await chat({ text: 'Explain it all', options: { webSearch: 'off' } }))
+    const msg = doneMessage(events)
+    expect(msg.status).toBe('complete')
+    expect(msg.text).toMatch(/^Half of it.*length limit/s)
+    expect(textOf(events)).toBe(msg.text)
+  })
+
+  it('keeps partial text in the saved copy after Stop', async () => {
+    fake = fakeOpenRouter({ chunks: textReply('a b c d e f g h i j k l m n o p', { pieces: 16 }), delayMs: 60 })
+    const first = await readEvents(await chat({ text: 'long one please' }), (e) => e.event.type === 'text')
+    const { runId, conversationId } = runEvent(first)
+    await apiJson(`/v1/runs/${runId}/stop`, { method: 'POST' })
+    await idle()
+    const got = await apiJson<{ messages: Message[] }>(`/v1/conversations/${conversationId}`)
+    expect(got.messages.at(-1)!.status).toBe('stopped')
+    expect(got.messages.at(-1)!.text).toMatch(/^a/)
+  })
+})

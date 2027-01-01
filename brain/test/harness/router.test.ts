@@ -105,7 +105,7 @@ describe('mapRoute', () => {
     expect(r.effort).toBe('quick')
     expect(r.model).toBe(DEFAULT_ROUTING.quick)
     expect(r.tools).toEqual([])
-    expect(r.reasoning).toBeUndefined()
+    expect(r.reasoning).toEqual({ enabled: false })
   })
   it('ignores a legacy model and honours explicit effort and verify', () => {
     const r = mapRoute(input('hello world program', { model: 'x-ai/grok-4.7', effort: 'deep', verify: true }), cls({ taskType: 'coding', complexity: 'low' }), env())

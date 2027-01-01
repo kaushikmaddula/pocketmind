@@ -8,7 +8,6 @@ import { BrainError, errorCopy } from '@/api/errors'
 import { Button, IconButton } from '@/components/button'
 import { Icon } from '@/components/icon'
 import { showMenu } from '@/components/menu'
-import { WaitingDot } from '@/components/motion'
 import { AppText } from '@/components/text'
 import { Markdown } from '@/features/markdown/markdown'
 import { shortModelName } from '@/features/models/picker-bridge'
@@ -58,7 +57,6 @@ export const AssistantMessage = memo(function AssistantMessage({ message, stream
   const steps = message.steps ?? []
   const images = message.images ?? []
   const artifacts = message.artifacts ?? []
-  const waiting = streaming && !text && !message.reasoning && !images.length && !steps.some((s) => s.kind !== 'route')
   const ready = !streaming
   const thinking = streaming && !!message.reasoning && !text
 
@@ -81,9 +79,8 @@ export const AssistantMessage = memo(function AssistantMessage({ message, stream
 
   return (
     <View accessibilityLabel={streaming ? 'PocketMind is replying' : undefined}>
-      {steps.length ? <StepsTrace steps={steps} running={streaming} /> : null}
+      {steps.length || streaming ? <StepsTrace steps={steps} running={streaming} idleLabel={text ? 'Writing' : message.reasoning ? 'Working' : 'Thinking'} /> : null}
       {message.reasoning ? <ThinkingBlock text={message.reasoning} thinking={thinking} durationMs={live?.thinkingMs} /> : null}
-      {waiting ? <WaitingDot /> : null}
       {text ? <Markdown text={text} streaming={streaming} /> : null}
       {live?.reconnecting ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6 }} accessibilityLiveRegion="polite">

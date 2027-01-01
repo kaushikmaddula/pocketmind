@@ -1,7 +1,7 @@
 # PocketMind fix plan (2027-01-01)
 
 Goal: every question gets a full, visible answer, and every control in the app does what it says.
-No new features until phases 1–3 are done. Status: **proposed, nothing below is built yet**.
+No new features until phases 1–3 are done. Status: **Phase 1 coded and tested on 2027-01-01; not deployed, not yet proven live or on a phone.** Phases 2–4 not started.
 
 ## Phase 1: Answers always appear
 
@@ -11,6 +11,13 @@ No new features until phases 1–3 are done. Status: **proposed, nothing below i
 | 1.2 | "The model returned an empty answer." The model can spend its whole allowance thinking. Research recovers from this; normal chat does not. | Reproduced with a fake provider: one request, no retry, error shown | One automatic retry with thinking off. Set thinking explicitly for Quick. Separate room for thinking and answer. | Thinking-only reply recovers in a test and in a live call |
 | 1.3 | An answer cut off at the limit is marked complete. | Reproduced: half a sentence saved as `complete` | Continue once automatically; if still cut, show "Continue". | Cut-off reply is finished or clearly marked |
 | 1.4 | Waiting looks like nothing is happening. | Code: a dot, then internal step names | Plain status: Thinking, Searching, Writing. | No silent wait over 2 s on the phone |
+
+**Phase 1 status (2027-01-01)**
+
+- 1.1 to 1.4 are coded with regression tests. Also fixed: Stop erased partial text from the saved copy; losing signal after an answer finished turned it into an error; reopening the app mid-answer showed a blank reply.
+- 1.2: Quick now has thinking off, and a blank reply is retried once without thinking. Larger thinking allowances were left alone; decide after live results.
+- 1.3: a cut-off answer is continued once. If still cut, a note says to reply "continue" (no button yet).
+- Still to do: run `LIVE=1 npx vitest run test/core/live.test.ts` with a key in `brain/.dev.vars`, deploy the Brain, ship a TestFlight build, then the 20-question phone check.
 
 ## Phase 2: Fuller, better answers
 

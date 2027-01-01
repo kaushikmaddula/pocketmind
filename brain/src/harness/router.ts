@@ -352,7 +352,8 @@ function toolNames(c: Classification, effort: Exclude<Effort, 'auto'>, env: Rout
 function reasoningFor(effort: Exclude<Effort, 'auto'>, c: Classification): ModelRequest['reasoning'] | undefined {
   if (effort === 'deep') return { effort: 'high' }
   if (effort === 'balanced') return { effort: c.complexity === 'low' ? 'low' : 'medium' }
-  return undefined
+  // Left unset, the model may spend a quick reply's small allowance on thinking and return nothing.
+  return { enabled: false }
 }
 
 const VERIFY_TYPES: readonly TaskType[] = ['math', 'analysis', 'coding', 'research']
@@ -418,6 +419,7 @@ export function trivialRoute(input: Pick<TurnInput, 'options'>, _settings: Route
     effort: 'quick',
     taskType: 'chat',
     tools: [],
+    reasoning: { enabled: false },
     maxTokens: 400,
     verify: !!input.options.verify,
     reason: 'Small talk · quick reply',
